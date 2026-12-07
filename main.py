@@ -16,7 +16,7 @@ async def main() -> None:
     session = AiohttpSession(proxy=settings.telegram_proxy) if settings.telegram_proxy else None
     bot = Bot(token=settings.telegram_token, session=session)
     dp = build_dispatcher(settings)
-    logging.info("Bot ishga tushdi (provayder=%s, model=%s)", settings.provider, settings.model)
+    logging.info("Bot ishga tushdi (model=%s)", settings.model)
     try:
         # Boshida bir marta ulanishni tekshiramiz: ulanib bo'lmasa, uzun traceback
         # o'rniga tushunarli xabar chiqaramiz.

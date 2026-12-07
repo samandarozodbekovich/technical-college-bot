@@ -1,5 +1,0 @@
-google-genai>=3.7,<4
-anthropic>=2.17,<3
-aiogram>=3.34,<4
-python-dotenv>=1.2
-tzdata>=2025.2  # Windows'da Asia/Tashkent kabi vaqt mintaqalari uchun

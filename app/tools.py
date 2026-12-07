@@ -77,9 +77,6 @@ def search_knowledge(query: str) -> str:
 
 # ---------- 2) Modelga beriladigan tavsiflar (JSON Schema) ----------
 # Tavsif (description) juda muhim: model toolni QACHON ishlatishni shundan biladi.
-# Bu ro'yxat PROVAYDERGA BOG'LIQ EMAS: {name, description, parameters}. Har bir
-# provayder (app/llm/...) uni o'z formatiga o'giradi: Claude -> input_schema,
-# Gemini -> FunctionDeclaration(parameters_json_schema)
 
 TOOLS = [
     {

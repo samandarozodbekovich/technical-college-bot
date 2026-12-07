@@ -1,36 +1,30 @@
-"""AGENT LOOP — loyihaning yuragi.
+"""AGENT LOOP — loyihaning yuragi (Gemini, google-genai SDK).
 
-Agent = model + toollar + sikl (loop). Sikl shunday ishlaydi:
+Agent = model + toollar + sikl (loop):
 
   1. Foydalanuvchi xabarini tarixga qo'shamiz.
   2. Butun tarixni + toollar ro'yxatini + system promptni modelga yuboramiz.
   3. Javobni tekshiramiz:
-       - model tool chaqirmoqchi -> toolni ishga tushiramiz, natijani tarixga
-                                    qo'shamiz va 2-qadamga qaytamiz.
-       - model javobini tugatdi  -> matnni foydalanuvchiga beramiz.
+       - response.function_calls bor -> toollarni ishga tushiramiz, natijani
+                                         tarixga qo'shamiz va 2-qadamga qaytamiz.
+       - yo'q                         -> model matn yozdi, foydalanuvchiga beramiz.
   4. Cheksiz aylanib qolmaslik uchun MAX_STEPS chegarasi bor.
 
-Siklning o'zi har bir provayder uchun app/llm/ papkasida yozilgan
-(anthropic_provider.py, gemini_provider.py). Qaysi biri ishlashini .env dagi
-LLM_PROVIDER belgilaydi. Bu fayl esa umumiy qismni saqlaydi: system prompt,
-qadamlar chegarasi va xatoda tarixni tiklash.
-
-Framework (LangChain va h.k.) aynan shu siklni yashiradi. Biz uni qo'lda
-yozyapmiz, shunda har bir qadamni ko'rib, tushunib olasiz.
+SDK'da siklni yashirin bajaradigan "automatic function calling" bor. Biz uni
+ATAYIN o'chirib qo'yamiz: maqsad siklni o'z ko'zimiz bilan ko'rish.
 """
-import importlib
 import logging
 
-from .llm import LLMError
+from google import genai
+from google.genai import errors, types
+
+from .tools import TOOLS, run_tool
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LLMError", "MAX_STEPS", "SYSTEM_PROMPT", "run_agent"]
-
 MAX_STEPS = 10
 
-# SYSTEM PROMPT — agentning "ish yo'riqnomasi". U har bir so'rovda yuboriladi va
-# model kim ekanini, qanday ohangda gapirishini, nima qilmasligini belgilaydi.
+# SYSTEM PROMPT — agentning "ish yo'riqnomasi". U har bir so'rovda yuboriladi.
 SYSTEM_PROMPT = """Siz 2-son texnikumning Telegram'dagi rasmiy yordamchisisiz.
 Abituriyentlar, ota-onalar va o'quvchilarning savollariga javob berasiz.
 
@@ -47,31 +41,73 @@ Qoidalar:
   hisoblamang.
 - Telegram oddiy matn ko'rsatadi: Markdown belgilarini (**, #) ishlatmang."""
 
-PROVIDERS = {
-    "gemini": ".llm.gemini_provider",
-    "anthropic": ".llm.anthropic_provider",
-}
+_client = None  # birinchi so'rovda yaratiladi; kalitni GEMINI_API_KEY dan o'qiydi
 
-
-async def run_agent(history: list, user_text: str, settings) -> str:
-    """Bitta foydalanuvchi xabari uchun agent siklini yuritadi va yakuniy matnni qaytaradi.
-    `history` joyida (in place) yangilanadi. Xatolar LLMError sifatida chiqadi."""
-    start_len = len(history)
-    provider = importlib.import_module(PROVIDERS[settings.provider], __package__)
-    try:
-        result = await provider.run(
-            history,
-            user_text,
-            system=SYSTEM_PROMPT,
-            model=settings.model,
-            settings=settings,
-            max_steps=MAX_STEPS,
+_CONFIG = types.GenerateContentConfig(
+    system_instruction=SYSTEM_PROMPT,
+    tools=[types.Tool(function_declarations=[
+        types.FunctionDeclaration(
+            name=t["name"],
+            description=t["description"],
+            parameters_json_schema=t["parameters"],
         )
-    except Exception:
-        # Xato bo'lsa tarixni boshlang'ich holatiga qaytaramiz, aks holda
-        # javobsiz qolgan tool chaqiruvi keyingi so'rovlarni buzadi.
-        del history[start_len:]
-        raise
-    if result is None:
+        for t in TOOLS
+    ])],
+    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+)
+
+
+class AgentError(Exception):
+    """Foydalanuvchiga ko'rsatsa bo'ladigan xato (bot.py va cli.py ushlaydi)."""
+
+
+async def run_agent(history: list, user_text: str, model: str) -> str:
+    """Bitta xabar uchun agent siklini yuritadi va yakuniy matnni qaytaradi.
+    `history` joyida (in place) yangilanadi."""
+    global _client
+    if _client is None:
+        _client = genai.Client()
+
+    start_len = len(history)
+    history.append(types.Content(role="user", parts=[types.Part.from_text(text=user_text)]))
+    try:
+        for step in range(1, MAX_STEPS + 1):
+            response = await _client.aio.models.generate_content(
+                model=model, contents=history, config=_CONFIG
+            )
+            calls = response.function_calls or []
+            log.info("qadam=%s function_calls=%s", step, [c.name for c in calls])
+
+            if not response.candidates or response.candidates[0].content is None:
+                return "Kechirasiz, bu so'rovga javob bera olmayman."  # masalan, xavfsizlik filtri
+
+            # Model javobini tarixga O'ZGARTIRMASDAN qo'shamiz (ichida "thought signature" bor).
+            history.append(response.candidates[0].content)
+
+            if not calls:
+                return (response.text or "").strip() or "(bo'sh javob)"
+
+            parts = []
+            for call in calls:
+                result, is_error = run_tool(call.name, dict(call.args or {}))
+                log.info("tool %s(%s) -> %s", call.name, dict(call.args or {}), result[:200])
+                parts.append(types.Part.from_function_response(
+                    name=call.name,
+                    id=call.id,
+                    response={"error": result} if is_error else {"result": result},
+                ))
+            # Barcha tool natijalari BITTA "user" xabarida qaytariladi.
+            history.append(types.Content(role="user", parts=parts))
+
         return "Kechirasiz, javob tayyorlash juda ko'p qadam oldi. Savolni soddaroq yozib ko'ring."
-    return result
+
+    except Exception as exc:
+        # Xato bo'lsa tarixni tiklaymiz, aks holda javobsiz qolgan tool so'rovi
+        # keyingi so'rovlarni buzadi.
+        del history[start_len:]
+        log.exception("Gemini so'rovi muvaffaqiyatsiz")
+        if isinstance(exc, errors.APIError) and exc.code == 429:
+            raise AgentError("Bepul limit tugadi yoki so'rovlar juda tez. Bir daqiqadan keyin qayta yozing.") from exc
+        if isinstance(exc, errors.APIError) and (exc.code == 403 or "API_KEY_INVALID" in str(exc)):
+            raise AgentError("Gemini API kaliti noto'g'ri. .env dagi GEMINI_API_KEY ni tekshiring.") from exc
+        raise AgentError("Texnik xatolik yoki ulanish muammosi. Birozdan keyin qayta yozing.") from exc

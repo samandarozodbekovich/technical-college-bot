@@ -9,7 +9,7 @@ from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 
 from . import memory
-from .agent import LLMError, run_agent
+from .agent import AgentError, run_agent
 from .config import Settings
 
 log = logging.getLogger(__name__)
@@ -40,9 +40,9 @@ def build_dispatcher(settings: Settings) -> Dispatcher:
         await bot.send_chat_action(message.chat.id, ChatAction.TYPING)
         history = memory.get_history(message.chat.id)
         try:
-            reply = await run_agent(history, message.text, settings)
-        except LLMError as exc:
-            reply = exc.user_message
+            reply = await run_agent(history, message.text, settings.model)
+        except AgentError as exc:
+            reply = str(exc)
         for i in range(0, len(reply), TG_LIMIT):
             await message.answer(reply[i : i + TG_LIMIT])
 

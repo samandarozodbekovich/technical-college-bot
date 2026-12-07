@@ -1,6 +1,6 @@
 """Suhbat xotirasi — har bir chat uchun xabarlar ro'yxati.
 
-Claude API "stateless": u oldingi xabarlarni eslab qolmaydi. Har safar
+Model API "stateless": u oldingi xabarlarni eslab qolmaydi. Har safar
 butun suhbatni (messages ro'yxatini) qaytadan yuboramiz. Shuning uchun
 tarixni o'zimiz saqlaymiz. Hozircha xotirada (RAM) — bot qayta ishga
 tushsa o'chadi. 2-3 qadamda buni Redis/PostgreSQL ga ko'chiramiz.

@@ -23,7 +23,7 @@ Mo'ljal: [masalan, ... bekati yonida]
 Xarita: [Google/Yandex xarita havolasi]
 
 ## Ish vaqti
-Dushanba–Juma: [08:00–17:00]
+Dushanba–Shanba: [08:00–17:00]
 Yakshanba: dam olish kuni
 Qabul komissiyasi ish vaqti: [...]
 
