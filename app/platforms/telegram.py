@@ -1,13 +1,14 @@
 """Telegram adapteri (aiogram 3). Agent haqida hech narsa bilmaydi: xabarni
 `Incoming` ga aylantirib hub'ga beradi va hub qaytargan javobni yuboradi."""
 import logging
+import re
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ChatAction
 from aiogram.exceptions import TelegramNetworkError
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from .. import memory
 from ..config import Settings
@@ -15,6 +16,7 @@ from ..hub import Hub, Incoming
 
 log = logging.getLogger(__name__)
 TG_LIMIT = 4096
+DRAFT_TAG = re.compile(r"#d([0-9a-f]{10})")  # loyiha xabaridagi id: #d1a2b3c4d5e
 
 
 class Telegram:
@@ -28,6 +30,39 @@ class Telegram:
     async def send(self, msg: Incoming, text: str) -> None:
         for i in range(0, len(text), TG_LIMIT):
             await self.bot.send_message(int(msg.reply_to), text[i : i + TG_LIMIT])
+
+    # ---------- Inson tasdig'i (admin chat) ----------
+
+    async def ask_admin(self, draft_id: str, msg: Incoming, text: str) -> None:
+        """Agent javobini yuborishdan oldin adminga ko'rsatadi."""
+        buttons = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(text="✅ Yuborish", callback_data=f"ok:{draft_id}"),
+            InlineKeyboardButton(text="❌ Rad etish", callback_data=f"no:{draft_id}"),
+        ]])
+        body = (f"#d{draft_id} · {msg.platform} {msg.kind}\n\n"
+                f"Savol:\n{msg.text[:1200]}\n\nJavob loyihasi:\n{text[:2500]}\n\n"
+                "Tahrirlash uchun: shu xabarga reply qilib, yangi matnni yozing.")
+        await self.bot.send_message(self.settings.admin_chat_id, body, reply_markup=buttons)
+
+    def _admin_router(self, hub: Hub) -> Router:
+        router = Router()
+        is_admin_chat = F.chat.id == self.settings.admin_chat_id
+
+        @router.callback_query(F.data.regexp(r"^(ok|no):"), F.message.chat.id == self.settings.admin_chat_id)
+        async def on_button(cb: CallbackQuery) -> None:
+            action, draft_id = cb.data.split(":", 1)
+            status = await hub.decide(draft_id, approve=(action == "ok"))
+            await cb.answer(status)
+            await cb.message.edit_text(f"{cb.message.text}\n\n— {status}")  # tugmalar olib tashlanadi
+
+        @router.message(is_admin_chat, F.text, F.reply_to_message.text.regexp(DRAFT_TAG.pattern))
+        async def on_edit(message: Message) -> None:
+            draft_id = DRAFT_TAG.search(message.reply_to_message.text).group(1)
+            await message.reply(await hub.decide(draft_id, approve=True, text=message.text))
+
+        return router
+
+    # ---------- Oddiy foydalanuvchilar ----------
 
     def _router(self, hub: Hub) -> Router:
         router = Router()
@@ -64,6 +99,8 @@ class Telegram:
                 raise SystemExit(1)
             log.info("Telegram'ga ulandi: @%s", me.username)
             dp = Dispatcher()
+            if self.settings.admin_chat_id:
+                dp.include_router(self._admin_router(hub))  # birinchi: admin reply'lari agentga ketmasin
             dp.include_router(self._router(hub))
             # handle_signals=False: Ctrl+C ni asyncio o'zi ushlaydi va BARCHA platformalarni to'xtatadi.
             await dp.start_polling(self.bot, handle_signals=False)

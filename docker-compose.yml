@@ -1,0 +1,21 @@
+# Ishga tushirish: docker compose up -d --build     Loglar: docker compose logs -f bot
+services:
+  bot:
+    build: .
+    env_file: .env            # kalitlar konteynerga shu fayldan beriladi (obrazga yozilmaydi)
+    environment:
+      MEMORY_URL: redis://redis:6379/0   # .env dagidan ustun: konteyner ichidagi Redis
+    volumes:
+      - ./data:/app/data      # knowledge.md ni tahrirlasangiz, qayta build shart emas
+    ports:
+      - "8000:8000"           # Meta webhook (Facebook/Instagram yoqilgan bo'lsa)
+    depends_on: [redis]
+    restart: unless-stopped   # xato bilan to'xtasa yoki server qayta yuklansa, o'zi qayta turadi
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes   # ma'lumot diskka ham yoziladi
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+volumes:
+  redis-data:

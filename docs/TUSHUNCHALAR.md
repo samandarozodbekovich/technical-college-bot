@@ -62,7 +62,8 @@ tushunadi.
 ## 5. Xotira — `app/memory.py`
 
 Model API'si hech narsani eslab qolmaydi (stateless). Har safar butun suhbat tarixini
-qaytadan yuboramiz. Tarixni biz saqlaymiz: hozircha RAM'da, keyin Redis/PostgreSQL'da.
+qaytadan yuboramiz. Tarixni biz saqlaymiz: `MEMORY_URL` bo'yicha RAM, Redis yoki
+PostgreSQL'da (batafsil: 11-bo'lim).
 
 Qoida: tarixga faqat qo'shamiz, eski xabarlarni o'zgartirmaymiz (Gemini javobidagi
 "thought signature" ham o'zgarishsiz qaytarilishi kerak, aks holda keyingi qadam xato beradi).
@@ -108,3 +109,82 @@ boshidagi 5 harfni solishtiramiz, chunki o'zbek tilida qo'shimchalar ko'p).
 Baza kattalashsa (yuzlab sahifa, PDF hujjatlar), **RAG** ga o'tamiz: matnlar
 embedding (ma'no vektori) ga aylantiriladi va vektor qidiruv (PostgreSQL + pgvector)
 bilan ma'nosi yaqin bo'laklar topiladi. Bu keyingi qadamlardan biri.
+
+## 10. Platforma adapteri — `app/hub.py`, `app/platforms/`
+
+Har bir ijtimoiy tarmoq o'zicha gapiradi: Telegram "update" yuboradi, YouTube'dan o'zimiz
+so'raymiz, Meta webhook yuboradi. Agent buni bilishi shart emas. Shuning uchun:
+
+```
+Telegram ─┐                         ┌─ agent (Gemini + toollar)
+YouTube  ─┼─ adapter → Incoming → Hub ┤
+Meta     ─┘                         └─ xotira (tarix)
+```
+
+- **`Incoming`** — hamma platformalar uchun bir xil xabar shakli (platform, chat_id, text,
+  reply_to, kind).
+- **Adapter** — ikki metodli klass: `run(hub)` platformani tinglaydi, `send(msg, text)`
+  javob yuboradi. Python'da bu `Protocol` bilan yoziladi: meros olish shart emas, shu
+  metodlar bo'lsa yetarli ("duck typing").
+- **Hub** — tarixni o'qiydi, agentni yuritadi, tarixni saqlaydi, javobni adapterga beradi.
+  Yangi platforma qo'shish = bitta yangi fayl, agent va xotiraga tegilmaydi.
+- `asyncio.gather` hamma adapterlarni bitta jarayonda parallel ishlatadi.
+
+## 11. Xotira omborlari: RAM, Redis, PostgreSQL
+
+Uchala ombor bir xil interfeysga ega: `get(key)`, `set(key, value)`, `delete(key)`.
+Qiymat JSON bo'lib saqlanadi. Kalitlar: `history:telegram:123`, `draft:<id>`, `youtube:seen`.
+
+- **RAM** — eng oddiy, lekin bot qayta ishga tushsa hammasi o'chadi.
+- **Redis** — xotiradagi tezkor kalit-qiymat ombori. Suhbat tarixi uchun ideal.
+- **PostgreSQL** — haqiqiy ma'lumotlar bazasi. Bitta `kv` jadvali (`schema.drawio`),
+  `value` ustuni `jsonb` turida. Keyinchalik RAG uchun pgvector ham shu yerda bo'ladi.
+
+Gemini tarixidagi `types.Content` obyektlari pydantic modellar: `model_dump(mode="json")`
+JSON'ga aylantiradi (baytlar base64 bo'ladi), `model_validate()` qaytadan obyekt qiladi.
+
+## 12. Polling va webhook
+
+- **Polling (YouTube)** — "yangi narsa bormi?" deb har 60 soniyada o'zimiz so'raymiz. Oddiy,
+  ommaviy server shart emas, lekin kechikish bor va API kvotasini sarflaydi.
+- **Webhook (Meta)** — platforma o'zi bizning serverga POST so'rov yuboradi. Tez, lekin
+  internetdan ochiq HTTPS manzil kerak (server yoki ngrok/cloudflared tunnel).
+
+Webhook xavfsizligi: Meta har bir so'rovni App Secret bilan **HMAC-SHA256** imzolaydi
+(`X-Hub-Signature-256`). Biz ham xuddi shu imzoni hisoblab solishtiramiz: mos kelmasa —
+so'rov soxta, 403 qaytaramiz. Solishtirish `hmac.compare_digest` bilan qilinadi
+(oddiy `==` vaqt farqi orqali imzoni taxmin qilishga imkon beradi).
+
+Meta javobni ~20 soniyada kutadi, agent esa sekinroq bo'lishi mumkin. Shuning uchun
+darhol `200 OK` qaytaramiz va agentni fonda (`asyncio.create_task`) yuritamiz.
+
+## 13. OAuth 2.0 (YouTube)
+
+Kanal nomidan izoh yozish uchun kanal egasining ruxsati kerak. OAuth'da:
+1. Egasi brauzerda bir marta "ruxsat beraman" deydi (`scripts/youtube_auth.py`).
+2. Biz uzoq muddatli **refresh token** olamiz va `.env` ga saqlaymiz.
+3. Har soatda refresh token'dan qisqa muddatli **access token** olamiz va har bir
+   API so'roviga `Authorization: Bearer ...` qilib qo'shamiz.
+
+## 14. Inson tasdig'i (human-in-the-loop)
+
+Ochiq izohdagi xato javobni hamma ko'radi. Shuning uchun `APPROVAL_PLATFORMS` dagi
+platformalarda agent javobni darhol yubormaydi:
+
+```
+izoh → agent javob yozadi → "loyiha" xotiraga (draft:<id>) → admin Telegram chatiga
+     ✅ Yuborish  → platformaga ketadi
+     ❌ Rad etish → hech narsa ketmaydi
+     reply bilan yangi matn → admin matni ketadi
+```
+
+Loyiha xotirada saqlangani uchun bot qayta ishga tushsa ham tugmalar ishlaydi. Agent
+qaror qiladi, lekin oxirgi so'z odamda — bu "agentga ishonch" ning eng oddiy usuli.
+
+## 15. Docker
+
+Docker botni barcha kutubxonalari bilan bitta "konteyner"ga joylaydi: serverda Python
+o'rnatish shart emas, `docker compose up -d --build` yetarli. `docker-compose.yml`
+ikkita konteyner ko'taradi: `bot` va `redis`. Kalitlar obrazga yozilmaydi, `.env` dan
+ishga tushganda beriladi. `restart: unless-stopped` — bot yiqilsa o'zi qayta turadi.
+

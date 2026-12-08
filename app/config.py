@@ -20,6 +20,9 @@ class Settings:
     telegram_token: str
     telegram_proxy: str  # ixtiyoriy, masalan socks5://127.0.0.1:1080
     allowed_user_ids: frozenset[int]
+    # Inson tasdig'i: shu platformalarning javoblari avval admin chatga boradi
+    approval_platforms: frozenset[str]
+    admin_chat_id: int  # 0 = yo'q
     # YouTube (scripts/youtube_auth.py to'ldiradi)
     youtube_client_id: str
     youtube_client_secret: str
@@ -44,6 +47,8 @@ def load_settings() -> Settings:
         telegram_token=_env("TELEGRAM_BOT_TOKEN"),
         telegram_proxy=_env("TELEGRAM_PROXY"),
         allowed_user_ids=frozenset(int(x) for x in ids.split(",") if x.strip()),
+        approval_platforms=frozenset(x.strip() for x in _env("APPROVAL_PLATFORMS").split(",") if x.strip()),
+        admin_chat_id=int(_env("ADMIN_CHAT_ID", "0")),
         youtube_client_id=_env("YOUTUBE_CLIENT_ID"),
         youtube_client_secret=_env("YOUTUBE_CLIENT_SECRET"),
         youtube_refresh_token=_env("YOUTUBE_REFRESH_TOKEN"),

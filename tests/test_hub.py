@@ -53,3 +53,26 @@ def test_history_survives_store(store, monkeypatch):
     assert sent == [("1", "javob: salom"), ("1", "javob: qalaysiz")]
     assert len(history) == 4
     assert history[1].parts[0].thought_signature == b"\x00\xff"  # baytlar buzilmadi
+
+
+def test_approval_flow(monkeypatch):
+    monkeypatch.setattr(hub_module, "run_agent", fake_agent)
+
+    async def scenario():
+        hub, platform = Hub(memory.MemoryStore(), "m", needs_approval=frozenset({"fake"})), FakePlatform()
+        hub.add(platform)
+        asked = []
+
+        async def ask_admin(draft_id, msg, text):
+            asked.append(draft_id)
+        hub.ask_admin = ask_admin
+
+        await hub.handle(platform, Incoming("fake", "c1", "narxi?", "c1", "comment"))
+        await hub.handle(platform, Incoming("fake", "c2", "manzil?", "c2", "comment"))
+        assert platform.sent == []  # admin tasdiqlamaguncha hech narsa ketmaydi
+        assert await hub.decide(asked[0], approve=True) == "Yuborildi."
+        assert (await hub.decide(asked[0], approve=True)).startswith("Bu loyiha topilmadi")  # ikkinchi marta yo'q
+        await hub.decide(asked[1], approve=True, text="Tahrirlangan javob")
+        return platform.sent
+
+    assert asyncio.run(scenario()) == [("c1", "javob: narxi?"), ("c2", "Tahrirlangan javob")]
