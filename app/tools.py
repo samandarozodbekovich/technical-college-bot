@@ -41,6 +41,10 @@ def _load_sections() -> list[tuple[str, str]]:
     ishga tushirmasdan yangi ma'lumot ishlaydi."""
     text = KNOWLEDGE_PATH.read_text(encoding="utf-8")
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)  # izohlarni (yo'riqnomani) olib tashlaymiz
+    # [kvadrat qavs] — to'ldirilmagan namuna. Modelga umuman ko'rsatmaymiz: promptdagi
+    # "buni ma'lumot deb hisoblama" qoidasiga qaraganda kod bilan olib tashlash ishonchliroq
+    # (eval'lar modelning namunani haqiqat deb aytib yuborganini ko'rsatdi).
+    text = re.sub(r"\[[^\]\n]*\]", "(ma'lumot kiritilmagan)", text)
     sections, title, lines = [], None, []
     for line in text.splitlines():
         if line.startswith("## "):
@@ -86,7 +90,10 @@ async def search_knowledge(query: str) -> str:
     if not best:
         titles = ", ".join(t for t, _ in sections)
         return f"Mos bo'lim topilmadi. Mavjud bo'limlar: {titles}. Boshqa so'z bilan qidirib ko'ring."
-    return "\n\n".join(f"## {sections[i][0]}\n{sections[i][1]}" for i in best)
+    found = "\n\n".join(f"## {sections[i][0]}\n{sections[i][1]}" for i in best)
+    # Baza o'zbekcha; eval'lar ruscha savolga o'zbekcha javob qaytganini ko'rsatdi.
+    # Eslatmani natijaning oxiriga qo'yamiz: model eng so'nggi o'qigan matnga ko'proq e'tibor beradi.
+    return found + "\n\n(Javobni foydalanuvchi yozgan tilda yozing, kerak bo'lsa tarjima qiling.)"
 
 
 def escalate_to_human(summary: str) -> str:

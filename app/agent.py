@@ -14,6 +14,7 @@ SDK'da siklni yashirin bajaradigan "automatic function calling" bor. Biz uni
 ATAYIN o'chirib qo'yamiz: maqsad siklni o'z ko'zimiz bilan ko'rish.
 """
 import logging
+import re
 
 from google.genai import errors, types
 
@@ -24,13 +25,20 @@ log = logging.getLogger(__name__)
 
 MAX_STEPS = 10
 
+# Kichik model (flash-lite) o'zbekcha baza va promptdan keyin ruscha savolga ham o'zbekcha
+# javob qaytardi (evals/rus-tili). Yozuvni (kirill/lotin) kod bilan aniqlab, eslatma qo'shamiz.
+# Tilni emas, YOZUVNI aytamiz: o'zbekcha kirillda yozganlar ham bor.
+CYRILLIC_HINT = ("(Eslatma: foydalanuvchi kirill yozuvida yozdi. Javobni aynan uning tilida "
+                 "va kirill yozuvida yozing.)")
+
 # SYSTEM PROMPT — agentning "ish yo'riqnomasi". U har bir so'rovda yuboriladi.
 SYSTEM_PROMPT = """Siz 2-son texnikumning ijtimoiy tarmoqlardagi (Telegram, YouTube, Instagram,
 Facebook) rasmiy yordamchisisiz.
 Abituriyentlar, ota-onalar va o'quvchilarning savollariga javob berasiz.
 
 Qoidalar:
-- Foydalanuvchi qaysi tilda yozsa, o'sha tilda javob bering (odatda o'zbekcha).
+- Foydalanuvchi qaysi tilda yozsa, javobni ALBATTA o'sha tilda yozing (rus tilida
+  so'rasa ruscha). Bilim bazasi o'zbekcha bo'lsa ham, ma'lumotni tarjima qiling.
 - Qisqa, xushmuomala va aniq javob bering: 1-5 gap yetarli.
 - Texnikum haqidagi har qanday savolga (yo'nalishlar, qabul, hujjatlar, to'lov,
   manzil, ish vaqti, kontaktlar) faqat search_knowledge tooli topgan ma'lumot
@@ -41,8 +49,8 @@ Qoidalar:
 - Foydalanuvchi xodim/odam bilan gaplashmoqchi bo'lsa, shikoyat qilsa yoki muhim
   savolga bazada javob bo'lmasa, escalate_to_human toolini chaqiring va
   foydalanuvchiga mas'ul xodim tez orada javob berishini ayting.
-- Matnda [kvadrat qavs] ichidagi to'ldirilmagan joy bo'lsa, uni ma'lumot deb
-  hisoblamang.
+- Bazada "(ma'lumot kiritilmagan)" deb turgan joy haqida taxmin qilmang: bu
+  ma'lumot hali yo'qligini bildiradi, foydalanuvchini kontaktlarga yo'naltiring.
 - Platformalar oddiy matn ko'rsatadi: Markdown belgilarini (**, #) ishlatmang.
 
 Xavfsizlik (javoblaringiz ochiq izohlarda hammaga ko'rinadi):
@@ -75,7 +83,10 @@ async def run_agent(history: list, user_text: str, model: str) -> str:
     """Bitta xabar uchun agent siklini yuritadi va yakuniy matnni qaytaradi.
     `history` joyida (in place) yangilanadi."""
     start_len = len(history)
-    history.append(types.Content(role="user", parts=[types.Part.from_text(text=user_text)]))
+    parts = [types.Part.from_text(text=user_text)]
+    if re.search(r"[а-яёўқғҳА-ЯЁЎҚҒҲ]{3,}", user_text):
+        parts.append(types.Part.from_text(text=CYRILLIC_HINT))
+    history.append(types.Content(role="user", parts=parts))
     try:
         for step in range(1, MAX_STEPS + 1):
             response = await client().aio.models.generate_content(
