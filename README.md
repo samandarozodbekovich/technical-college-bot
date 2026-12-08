@@ -15,8 +15,12 @@ social-agent/
 ├── cli.py               # Telegram'siz, terminalda agentni sinash
 ├── app/
 │   ├── agent.py         # AGENT LOOP + system prompt  <- eng muhim fayl
-│   ├── tools.py         # toollar (get_current_time, search_knowledge)
-│   ├── hub.py           # platformalar <-> agent markazi, inson tasdig'i
+│   ├── tools.py         # toollar (search_knowledge, escalate_to_human, get_current_time)
+│   ├── rag.py           # embedding qidiruvi + RRF (hybrid qidiruv)
+│   ├── triage.py        # ochiq izohlarni tasniflash (savol/spam/haqorat/injection)
+│   ├── traces.py        # har bir javob yozuvi -> data/traces.jsonl
+│   ├── llm.py           # Gemini klienti (avtomatik qayta urinish bilan)
+│   ├── hub.py           # platformalar <-> agent markazi, inson tasdig'i, spam cheklovi
 │   ├── memory.py        # suhbat tarixi: RAM / Redis / PostgreSQL
 │   ├── config.py        # .env dan sozlamalar
 │   └── platforms/
@@ -25,6 +29,7 @@ social-agent/
 │       └── meta.py      # Facebook + Instagram (FastAPI webhook)
 ├── scripts/youtube_auth.py  # YouTube'ga bir martalik ruxsat
 ├── data/knowledge.md    # texnikum bilim bazasi
+├── evals/               # agent sifatini o'lchash: python evals/run.py --judge
 ├── tests/               # python -m pytest
 ├── schema.drawio        # PostgreSQL sxemasi (docs/schema.png)
 ├── Dockerfile, docker-compose.yml
@@ -129,6 +134,38 @@ docker compose down              # to'xtatish
 
 Konteynerda `MEMORY_URL` avtomatik ichki Redis'ga ulanadi. Meta webhook 8000-portda.
 
+## Agent qanday "fikrlaydi" (xabar yo'li)
+
+```
+xabar -> spam cheklovi -> (ochiq izoh bo'lsa) triage: savolmi? -> agent sikli:
+         search_knowledge (kalit so'z + embedding) / escalate_to_human / get_current_time
+      -> javob -> (APPROVAL_PLATFORMS) admin tasdig'i -> platformaga
+Har bir qadam data/traces.jsonl ga yoziladi.
+```
+
+- **Odamga uzatish:** foydalanuvchi operator so'rasa, shikoyat qilsa yoki muhim savolga bazada javob
+  bo'lmasa, agent `escalate_to_human` ni chaqiradi. Admin chatiga "🙋 ODAM KERAK" xabari keladi.
+  Unga *reply* qilib yozsangiz, javob to'g'ridan-to'g'ri foydalanuvchiga ketadi (`ADMIN_CHAT_ID` kerak).
+- **Triage:** ochiq izohlar (YouTube, FB, IG) avval tasniflanadi. Maqtov, spam, haqorat va
+  "oldingi qoidalarni unut" kabi hujumlarga javob yozilmaydi.
+- **Spam cheklovi:** bitta odamdan daqiqasiga `RATE_LIMIT_PER_MIN` (standart 6) tadan ortiq xabar agentga bormaydi.
+
+## Trace'lar va eval'lar (sifatni o'lchash)
+
+```bash
+python -m app.traces          # oxirgi 20 ta suhbat: savol, toollar, javob, vaqt
+python evals/run.py           # 11 ta oltin savol: tool va regex tekshiruvlari
+python evals/run.py --judge   # + LLM-hakam "expect" mezonini baholaydi
+python evals/run.py rus-tili  # faqat bitta holat
+```
+
+Ish tartibi: trace'larni o'qing -> xato javob topsangiz, uni `evals/cases.json` ga holat qilib
+qo'shing -> prompt/bazani tuzating -> eval'ni qayta ishga tushirib, natija yaxshilanganini va boshqa
+hech narsa buzilmaganini tekshiring. Model almashtirishdan oldin ham shunday qiling:
+`GEMINI_MODEL=gemini-3.5-flash python evals/run.py --judge`.
+
+Eval'lar haqiqiy Gemini'ga murojaat qiladi (bepul limitni sarflaydi), `pytest` esa yo'q.
+
 ## Testlar
 
 ```bash
@@ -146,6 +183,8 @@ Gemini'ga so'rov yubormaydi. Redis/Postgres'ni ham sinash uchun `TEST_REDIS_URL`
 ## Cheklovlar va keyingi g'oyalar
 
 - YouTube: faqat yangi izohlarning o'ziga javob beradi, javob ostidagi yozishmalarga emas.
-- Admin javobni tahrirlasa, agent tarixida asl loyiha qoladi.
 - Meta: rasm/stiker/ovozli xabarlar o'tkazib yuboriladi (faqat matn).
-- Bilim bazasi kattalashsa: RAG (embedding + PostgreSQL pgvector).
+- Embedding'lar RAM'da keshlanadi: bot qayta ishga tushganda bir marta qayta hisoblanadi.
+  Baza yuzlab sahifaga yetsa, PostgreSQL + pgvector'ga ko'chirish kerak.
+- Admin biror ma'lumotni qo'lda yozsa, agent uni keyingi safar bilmaydi: doimiy ma'lumotni
+  `data/knowledge.md` ga qo'shing.
