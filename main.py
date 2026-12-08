@@ -7,6 +7,7 @@ from app.config import load_settings
 from app.hub import Hub
 from app.memory import open_store
 from app.platforms.telegram import Telegram
+from app.platforms.youtube import YouTube
 
 
 async def main() -> None:
@@ -15,6 +16,8 @@ async def main() -> None:
     hub = Hub(open_store(settings.memory_url), settings.model)
     if settings.telegram_token:
         hub.add(Telegram(settings))
+    if settings.youtube_refresh_token:
+        hub.add(YouTube(settings))
     if not hub.platforms:
         raise SystemExit("Birorta platforma sozlanmagan. .env ni to'ldiring (README).")
     logging.info("Ishga tushdi: model=%s, platformalar=%s, xotira=%s",

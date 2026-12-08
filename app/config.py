@@ -20,6 +20,11 @@ class Settings:
     telegram_token: str
     telegram_proxy: str  # ixtiyoriy, masalan socks5://127.0.0.1:1080
     allowed_user_ids: frozenset[int]
+    # YouTube (scripts/youtube_auth.py to'ldiradi)
+    youtube_client_id: str
+    youtube_client_secret: str
+    youtube_refresh_token: str
+    youtube_poll_seconds: int
 
 
 def load_settings() -> Settings:
@@ -33,4 +38,8 @@ def load_settings() -> Settings:
         telegram_token=_env("TELEGRAM_BOT_TOKEN"),
         telegram_proxy=_env("TELEGRAM_PROXY"),
         allowed_user_ids=frozenset(int(x) for x in ids.split(",") if x.strip()),
+        youtube_client_id=_env("YOUTUBE_CLIENT_ID"),
+        youtube_client_secret=_env("YOUTUBE_CLIENT_SECRET"),
+        youtube_refresh_token=_env("YOUTUBE_REFRESH_TOKEN"),
+        youtube_poll_seconds=int(_env("YOUTUBE_POLL_SECONDS", "60")),
     )

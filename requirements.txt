@@ -6,3 +6,4 @@ tzdata>=2025.2  # Windows'da Asia/Tashkent kabi vaqt mintaqalari uchun
 redis>=8.2  # MEMORY_URL=redis://... bo'lsa
 asyncpg>=0.32  # MEMORY_URL=postgresql://... bo'lsa
 pytest>=9.2  # testlar: python -m pytest
+google-auth-oauthlib>=1.5  # faqat scripts/youtube_auth.py uchun
