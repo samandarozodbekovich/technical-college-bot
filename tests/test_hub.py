@@ -139,3 +139,23 @@ def test_triage_skips_non_questions(monkeypatch):
         return platform.sent
 
     assert [r for r, _ in asyncio.run(scenario())] == ["c2", "d1"]
+
+
+def test_admin_text_goes_into_history(monkeypatch):
+    monkeypatch.setattr(hub_module, "run_agent", fake_agent)
+
+    async def scenario():
+        store = memory.MemoryStore()
+        hub, platform = Hub(store, "m", needs_approval=frozenset({"fake"})), FakePlatform()
+        hub.add(platform)
+        asked = []
+
+        async def ask_admin(draft_id, msg, text, escalation):
+            asked.append(draft_id)
+        hub.ask_admin = ask_admin
+        await hub.handle(platform, Incoming("fake", "c1", "narxi?", "c1", "comment"))
+        await hub.decide(asked[0], approve=True, text="Narx: 5 mln so'm")
+        history = await memory.load_history(store, "fake:c1")
+        return history[-1].parts[0].text
+
+    assert asyncio.run(scenario()) == "Narx: 5 mln so'm"  # agent endi aslida yuborilgan matnni "eslaydi"

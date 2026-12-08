@@ -16,6 +16,8 @@ from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Awaitable, Callable, Protocol
 
+from google.genai import types
+
 from . import memory, traces, triage
 from .agent import AgentError, run_agent
 
@@ -143,8 +145,25 @@ class Hub:
             log.exception("Tasdiqlangan javobni yuborib bo'lmadi")
             await self.store.set(f"draft:{draft_id}", draft)  # qayta urinish mumkin bo'lsin
             return f"Yuborishda xato: {str(exc)[:150]}"
+        if text:
+            await self._remember_admin_text(msg, text, replace=bool(draft["text"]))
         traces.write("decision", draft_id=draft_id, approve=True, edited=bool(text), text=text or draft["text"])
         return "Yuborildi" + (" (tahrirlangan matn)." if text else ".")
+
+    async def _remember_admin_text(self, msg: Incoming, text: str, replace: bool) -> None:
+        """Admin yozgan matnni suhbat tarixiga ham kiritamiz, aks holda agent keyingi
+        savolda foydalanuvchi aslida ko'rmagan javobni "eslaydi".
+        replace=True  — tahrirlangan loyiha: agentning javobi o'rniga admin matni ketdi;
+        replace=False — "odam kerak": agent javobidan keyin admin ham yozdi."""
+        key = f"{msg.platform}:{msg.chat_id}"
+        async with self._locks.setdefault(key, asyncio.Lock()):
+            history = await memory.load_history(self.store, key)
+            if not history or history[-1].role != "model":
+                return
+            old = "".join(p.text or "" for p in history[-1].parts or [])
+            new = text if replace else f"{old}\n\n(Mas'ul xodim javobi:) {text}"
+            history[-1] = types.Content(role="model", parts=[types.Part.from_text(text=new)])
+            await memory.save_history(self.store, key, history)
 
     async def run(self) -> None:
         """Hamma ulangan platformalarni bir vaqtda (parallel) ishga tushiradi."""
