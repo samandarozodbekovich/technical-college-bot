@@ -9,7 +9,7 @@ from app.config import load_settings
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    settings = load_settings(require_telegram=False)
+    settings = load_settings()
     history: list = []
     print(f"Model: {settings.model}. Chiqish uchun: exit")
     while True:

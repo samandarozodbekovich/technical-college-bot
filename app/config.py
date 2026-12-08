@@ -1,4 +1,5 @@
-"""Sozlamalar: hamma maxfiy qiymatlar .env faylidan o'qiladi."""
+"""Sozlamalar: hamma maxfiy qiymatlar .env faylidan o'qiladi.
+Har bir platforma ixtiyoriy: kaliti .env da bo'lsa yoqiladi, bo'lmasa o'chiq."""
 import os
 from dataclasses import dataclass
 
@@ -7,25 +8,29 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _env(name: str, default: str = "") -> str:
+    return os.getenv(name, "").strip() or default
+
+
 @dataclass(frozen=True)
 class Settings:
+    model: str
+    memory_url: str  # bo'sh = RAM; redis://... yoki postgresql://...
+    # Telegram
     telegram_token: str
     telegram_proxy: str  # ixtiyoriy, masalan socks5://127.0.0.1:1080
-    model: str
     allowed_user_ids: frozenset[int]
 
 
-def load_settings(require_telegram: bool = True) -> Settings:
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    if require_telegram and not token:
-        raise SystemExit("TELEGRAM_BOT_TOKEN .env faylida yo'q. README'ni o'qing.")
+def load_settings() -> Settings:
     # Kalitning qiymatini hech qayerga chiqarmaymiz, faqat borligini tekshiramiz.
-    if not os.getenv("GEMINI_API_KEY", "").strip():
+    if not _env("GEMINI_API_KEY"):
         raise SystemExit("GEMINI_API_KEY .env faylida yo'q.")
-    ids = os.getenv("ALLOWED_USER_IDS", "").strip()
+    ids = _env("ALLOWED_USER_IDS")
     return Settings(
-        telegram_token=token,
-        telegram_proxy=os.getenv("TELEGRAM_PROXY", "").strip(),
-        model=os.getenv("GEMINI_MODEL", "").strip() or "gemini-3.5-flash-lite",
+        model=_env("GEMINI_MODEL", "gemini-3.5-flash-lite"),
+        memory_url=_env("MEMORY_URL"),
+        telegram_token=_env("TELEGRAM_BOT_TOKEN"),
+        telegram_proxy=_env("TELEGRAM_PROXY"),
         allowed_user_ids=frozenset(int(x) for x in ids.split(",") if x.strip()),
     )

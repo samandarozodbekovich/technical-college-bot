@@ -1,0 +1,71 @@
+"""Telegram adapteri (aiogram 3). Agent haqida hech narsa bilmaydi: xabarni
+`Incoming` ga aylantirib hub'ga beradi va hub qaytargan javobni yuboradi."""
+import logging
+
+from aiogram import Bot, Dispatcher, F, Router
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.enums import ChatAction
+from aiogram.exceptions import TelegramNetworkError
+from aiogram.filters import Command, CommandStart
+from aiogram.types import Message
+
+from .. import memory
+from ..config import Settings
+from ..hub import Hub, Incoming
+
+log = logging.getLogger(__name__)
+TG_LIMIT = 4096
+
+
+class Telegram:
+    name = "telegram"
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        session = AiohttpSession(proxy=settings.telegram_proxy) if settings.telegram_proxy else None
+        self.bot = Bot(token=settings.telegram_token, session=session)
+
+    async def send(self, msg: Incoming, text: str) -> None:
+        for i in range(0, len(text), TG_LIMIT):
+            await self.bot.send_message(int(msg.reply_to), text[i : i + TG_LIMIT])
+
+    def _router(self, hub: Hub) -> Router:
+        router = Router()
+        allowed_ids = self.settings.allowed_user_ids
+
+        @router.message(CommandStart())
+        async def on_start(message: Message) -> None:
+            await message.answer("Assalomu alaykum! Savolingizni yozing. Suhbatni tozalash: /reset")
+
+        @router.message(Command("reset"))
+        async def on_reset(message: Message) -> None:
+            await memory.reset_history(hub.store, f"telegram:{message.chat.id}")
+            await message.answer("Suhbat tozalandi.")
+
+        @router.message(F.text)
+        async def on_text(message: Message) -> None:
+            if allowed_ids and (message.from_user is None or message.from_user.id not in allowed_ids):
+                return
+            await self.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
+            chat = str(message.chat.id)
+            await hub.handle(self, Incoming("telegram", chat_id=chat, text=message.text, reply_to=chat))
+
+        return router
+
+    async def run(self, hub: Hub) -> None:
+        try:
+            # Boshida bir marta ulanishni tekshiramiz: ulanib bo'lmasa, uzun traceback
+            # o'rniga tushunarli xabar chiqaramiz.
+            try:
+                me = await self.bot.get_me()
+            except TelegramNetworkError:
+                log.error("api.telegram.org ga ulanib bo'lmadi. Internetni, VPN/proxy'ni "
+                          "tekshiring yoki .env ga TELEGRAM_PROXY qo'shing.")
+                raise SystemExit(1)
+            log.info("Telegram'ga ulandi: @%s", me.username)
+            dp = Dispatcher()
+            dp.include_router(self._router(hub))
+            # handle_signals=False: Ctrl+C ni asyncio o'zi ushlaydi va BARCHA platformalarni to'xtatadi.
+            await dp.start_polling(self.bot, handle_signals=False)
+        finally:
+            await self.bot.session.close()

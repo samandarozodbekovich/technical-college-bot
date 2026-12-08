@@ -3,3 +3,6 @@ aiogram>=3.34,<4
 aiohttp-socks>=0.10  # aiogram'da socks5 proxy uchun
 python-dotenv>=1.2
 tzdata>=2025.2  # Windows'da Asia/Tashkent kabi vaqt mintaqalari uchun
+redis>=8.2  # MEMORY_URL=redis://... bo'lsa
+asyncpg>=0.32  # MEMORY_URL=postgresql://... bo'lsa
+pytest>=9.2  # testlar: python -m pytest
