@@ -11,10 +11,16 @@ qo'shing va HANDLERS lug'atiga ro'yxatdan o'tkazing.
 
 search_knowledge — texnikum ma'lumotlari data/knowledge.md faylidan qidiriladi.
 """
+import inspect
+import logging
 import re
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from . import rag
+
+log = logging.getLogger(__name__)
 
 KNOWLEDGE_PATH = Path(__file__).resolve().parent.parent / "data" / "knowledge.md"
 
@@ -50,29 +56,37 @@ def _load_sections() -> list[tuple[str, str]]:
 
 def _stems(text: str) -> set[str]:
     """O'zbek tilida qo'shimchalar ko'p: "yo'nalishlarimiz", "yo'nalishga"...
-    Shuning uchun so'zning faqat boshini (5 harf) solishtiramiz. Bu juda oddiy
-    "stemming" — keyin vektor qidiruv (RAG) bilan almashtiramiz."""
+    Shuning uchun so'zning faqat boshini (5 harf) solishtiramiz (oddiy "stemming").
+    Boshqa so'zlar bilan berilgan savollarni embedding qidiruvi topadi (app/rag.py)."""
     words = re.findall(r"[\w'ʻʼ`]+", text.lower())
     return {w[:5] for w in words if len(w) > 2}
 
 
-def search_knowledge(query: str) -> str:
-    sections = _load_sections()
-    if not sections:
-        return "Bilim bazasi hali to'ldirilmagan."
+def keyword_rank(query: str, sections: list[tuple[str, str]]) -> list[int]:
+    """Kalit so'z bo'yicha: faqat mos so'zi bor bo'limlar, eng moslari birinchi."""
     query_stems = _stems(query)
-    scored = []
+    scores = []
     for title, body in sections:
         title_stems, body_stems = _stems(title), _stems(body)
         # Sarlavhadagi moslik muhimroq, shuning uchun 3 ball.
-        score = sum(3 if s in title_stems else 1 if s in body_stems else 0 for s in query_stems)
-        if score:
-            scored.append((score, title, body))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    if not scored:
+        scores.append(sum(3 if s in title_stems else 1 if s in body_stems else 0 for s in query_stems))
+    return sorted((i for i, sc in enumerate(scores) if sc), key=lambda i: scores[i], reverse=True)
+
+
+async def search_knowledge(query: str) -> str:
+    sections = _load_sections()
+    if not sections:
+        return "Bilim bazasi hali to'ldirilmagan."
+    try:
+        semantic = await rag.semantic_rank(query, [f"{t}\n{b}" for t, b in sections])
+    except Exception:  # embedding API ishlamasa, kalit so'z qidiruvi yetarli
+        log.exception("Embedding qidiruvi ishlamadi")
+        semantic = []
+    best = rag.rrf(keyword_rank(query, sections), semantic)[:3]
+    if not best:
         titles = ", ".join(t for t, _ in sections)
         return f"Mos bo'lim topilmadi. Mavjud bo'limlar: {titles}. Boshqa so'z bilan qidirib ko'ring."
-    return "\n\n".join(f"## {t}\n{b}" for _, t, b in scored[:3])
+    return "\n\n".join(f"## {sections[i][0]}\n{sections[i][1]}" for i in best)
 
 
 def escalate_to_human(summary: str) -> str:
@@ -148,13 +162,16 @@ HANDLERS = {
 }
 
 
-def run_tool(name: str, tool_input: dict) -> tuple[str, bool]:
+async def run_tool(name: str, tool_input: dict) -> tuple[str, bool]:
     """Toolni ishga tushiradi. (natija_matni, xatomi) qaytaradi.
     Xato bo'lsa ham modelga xabar beramiz — u xatodan o'rganib qayta urinishi mumkin."""
     handler = HANDLERS.get(name)
     if handler is None:
         return f"Bunday tool yo'q: {name}", True
     try:
-        return handler(**tool_input), False
+        result = handler(**tool_input)
+        if inspect.isawaitable(result):  # tarmoqqa murojaat qiladigan toollar async bo'ladi
+            result = await result
+        return result, False
     except Exception as exc:  # noqa: BLE001 — xatoni modelga matn sifatida qaytaramiz
         return f"Xato: {exc}", True

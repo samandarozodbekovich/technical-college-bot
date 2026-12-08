@@ -16,7 +16,7 @@ import logging
 
 from google.genai import types
 
-from .agent import client
+from .llm import client
 
 log = logging.getLogger(__name__)
 
