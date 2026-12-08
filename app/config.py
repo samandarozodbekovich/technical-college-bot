@@ -25,6 +25,12 @@ class Settings:
     youtube_client_secret: str
     youtube_refresh_token: str
     youtube_poll_seconds: int
+    # Facebook / Instagram (Meta)
+    meta_page_token: str
+    meta_app_secret: str
+    meta_verify_token: str
+    meta_graph_version: str
+    meta_port: int
 
 
 def load_settings() -> Settings:
@@ -42,4 +48,9 @@ def load_settings() -> Settings:
         youtube_client_secret=_env("YOUTUBE_CLIENT_SECRET"),
         youtube_refresh_token=_env("YOUTUBE_REFRESH_TOKEN"),
         youtube_poll_seconds=int(_env("YOUTUBE_POLL_SECONDS", "60")),
+        meta_page_token=_env("META_PAGE_TOKEN"),
+        meta_app_secret=_env("META_APP_SECRET"),
+        meta_verify_token=_env("META_VERIFY_TOKEN"),
+        meta_graph_version=_env("META_GRAPH_VERSION", "v26.0"),
+        meta_port=int(_env("PORT", "8000")),
     )

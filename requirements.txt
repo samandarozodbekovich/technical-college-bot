@@ -7,3 +7,6 @@ redis>=8.2  # MEMORY_URL=redis://... bo'lsa
 asyncpg>=0.32  # MEMORY_URL=postgresql://... bo'lsa
 pytest>=9.2  # testlar: python -m pytest
 google-auth-oauthlib>=1.5  # faqat scripts/youtube_auth.py uchun
+fastapi>=0.165  # Meta webhook serveri
+uvicorn>=0.56
+httpx>=0.28  # testlar: FastAPI TestClient

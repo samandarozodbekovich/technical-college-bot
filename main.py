@@ -6,6 +6,7 @@ import logging
 from app.config import load_settings
 from app.hub import Hub
 from app.memory import open_store
+from app.platforms.meta import Meta
 from app.platforms.telegram import Telegram
 from app.platforms.youtube import YouTube
 
@@ -18,6 +19,10 @@ async def main() -> None:
         hub.add(Telegram(settings))
     if settings.youtube_refresh_token:
         hub.add(YouTube(settings))
+    if settings.meta_page_token:
+        if not (settings.meta_app_secret and settings.meta_verify_token):
+            raise SystemExit("META_APP_SECRET va META_VERIFY_TOKEN ham kerak (README).")
+        hub.add(Meta(settings))
     if not hub.platforms:
         raise SystemExit("Birorta platforma sozlanmagan. .env ni to'ldiring (README).")
     logging.info("Ishga tushdi: model=%s, platformalar=%s, xotira=%s",
