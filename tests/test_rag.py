@@ -4,8 +4,9 @@ from app import rag, tools
 
 
 def test_rrf_merges_rankings():
-    # 2 ikkala ro'yxatda ham yuqorida -> birinchi; 0 faqat birida birinchi
-    assert rag.rrf([0, 2, 1], [2, 1]) == [2, 0, 1]
+    # 2 ikkala ro'yxatda yuqorida -> birinchi. 1 ikkala ro'yxatda past bo'lsa ham,
+    # faqat bitta ro'yxatda birinchi bo'lgan 0 dan oldinda: RRF kelishuvni qadrlaydi.
+    assert rag.rrf([0, 2, 1], [2, 1]) == [2, 1, 0]
 
 
 def test_search_falls_back_to_keywords(monkeypatch):
