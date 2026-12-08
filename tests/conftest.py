@@ -9,3 +9,13 @@ def tmp_traces(tmp_path, monkeypatch):
     path = tmp_path / "traces.jsonl"
     monkeypatch.setattr(traces, "TRACE_PATH", path)
     return path
+
+
+@pytest.fixture(autouse=True)
+def no_triage(monkeypatch):
+    """Testlarda Gemini'ga murojaat yo'q: hamma izoh "question" deb hisoblanadi."""
+    from app import triage
+
+    async def always_question(text, model):
+        return "question"
+    monkeypatch.setattr(triage, "classify", always_question)

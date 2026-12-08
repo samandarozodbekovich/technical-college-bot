@@ -16,7 +16,7 @@ from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Awaitable, Callable, Protocol
 
-from . import memory, traces
+from . import memory, traces, triage
 from .agent import AgentError, run_agent
 
 log = logging.getLogger(__name__)
@@ -93,6 +93,12 @@ class Hub:
                 log.warning("%s: %s juda tez yozmoqda, xabar o'tkazib yuborildi", msg.platform, msg.user or msg.chat_id)
                 traces.write("rate_limited", platform=msg.platform, chat_id=msg.chat_id, user=msg.user)
                 return
+            if msg.kind == "comment":  # ochiq izohlar avval tasniflanadi (routing)
+                label = await triage.classify(msg.text, self.model)
+                if label != "question":
+                    log.info("%s izohi o'tkazib yuborildi: %s", msg.platform, label)
+                    traces.write("skipped", platform=msg.platform, chat_id=msg.chat_id, label=label, question=msg.text)
+                    return
             started = time.monotonic()
             reply, ok, tools = await self.answer(msg)
             draft_id = uuid.uuid4().hex[:10]

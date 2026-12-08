@@ -121,3 +121,21 @@ def test_rate_limit(monkeypatch):
         return platform.sent
 
     assert [r for r, _ in asyncio.run(scenario())] == ["c0", "c1", "c9"]
+
+
+def test_triage_skips_non_questions(monkeypatch):
+    from app import triage
+    monkeypatch.setattr(hub_module, "run_agent", fake_agent)
+
+    async def fake_classify(text, model):
+        return "spam" if "pul" in text else "question"
+    monkeypatch.setattr(triage, "classify", fake_classify)
+
+    async def scenario():
+        hub, platform = Hub(memory.MemoryStore(), "m"), FakePlatform()
+        await hub.handle(platform, Incoming("fake", "c1", "Tez pul ishlang!", "c1", "comment"))
+        await hub.handle(platform, Incoming("fake", "c2", "Qabul qachon?", "c2", "comment"))
+        await hub.handle(platform, Incoming("fake", "d1", "pul haqida savol", "d1"))  # DM tasniflanmaydi
+        return platform.sent
+
+    assert [r for r, _ in asyncio.run(scenario())] == ["c2", "d1"]
