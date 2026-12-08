@@ -33,15 +33,23 @@ class Telegram:
 
     # ---------- Inson tasdig'i (admin chat) ----------
 
-    async def ask_admin(self, draft_id: str, msg: Incoming, text: str) -> None:
-        """Agent javobini yuborishdan oldin adminga ko'rsatadi."""
-        buttons = InlineKeyboardMarkup(inline_keyboard=[[
-            InlineKeyboardButton(text="✅ Yuborish", callback_data=f"ok:{draft_id}"),
-            InlineKeyboardButton(text="❌ Rad etish", callback_data=f"no:{draft_id}"),
-        ]])
-        body = (f"#d{draft_id} · {msg.platform} {msg.kind}\n\n"
-                f"Savol:\n{msg.text[:1200]}\n\nJavob loyihasi:\n{text[:2500]}\n\n"
-                "Tahrirlash uchun: shu xabarga reply qilib, yangi matnni yozing.")
+    async def ask_admin(self, draft_id: str, msg: Incoming, text: str, escalation: str | None = None) -> None:
+        """Adminga ikki xil xabar: javob loyihasi (tasdiq uchun) yoki "odam kerak" (escalation)."""
+        if escalation is not None:
+            # Agent foydalanuvchiga "xodim javob beradi" degan; admin reply qilib o'zi yozadi.
+            buttons = None
+            body = (f"#d{draft_id} · 🙋 ODAM KERAK · {msg.platform} {msg.kind}\n\n"
+                    f"Xulosa: {escalation[:500]}\n\nOxirgi xabar:\n{msg.text[:1200]}\n\n"
+                    f"Agent javobi:\n{text[:1500]}\n\n"
+                    "Foydalanuvchiga javob berish uchun: shu xabarga reply qilib yozing.")
+        else:
+            buttons = InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="✅ Yuborish", callback_data=f"ok:{draft_id}"),
+                InlineKeyboardButton(text="❌ Rad etish", callback_data=f"no:{draft_id}"),
+            ]])
+            body = (f"#d{draft_id} · {msg.platform} {msg.kind}\n\n"
+                    f"Savol:\n{msg.text[:1200]}\n\nJavob loyihasi:\n{text[:2500]}\n\n"
+                    "Tahrirlash uchun: shu xabarga reply qilib, yangi matnni yozing.")
         await self.bot.send_message(self.settings.admin_chat_id, body, reply_markup=buttons)
 
     def _admin_router(self, hub: Hub) -> Router:
@@ -83,7 +91,8 @@ class Telegram:
                 return
             await self.bot.send_chat_action(message.chat.id, ChatAction.TYPING)
             chat = str(message.chat.id)
-            await hub.handle(self, Incoming("telegram", chat_id=chat, text=message.text, reply_to=chat))
+            user = str(message.from_user.id) if message.from_user else chat
+            await hub.handle(self, Incoming("telegram", chat_id=chat, text=message.text, reply_to=chat, user=user))
 
         return router
 

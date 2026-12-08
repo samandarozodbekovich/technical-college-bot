@@ -75,6 +75,13 @@ def search_knowledge(query: str) -> str:
     return "\n\n".join(f"## {t}\n{b}" for _, t, b in scored[:3])
 
 
+def escalate_to_human(summary: str) -> str:
+    """Tool o'zi hech narsa yubormaydi: hub tarixdagi shu chaqiruvni ko'rib,
+    adminga xabar beradi (agent platformalarni bilmasligi kerak)."""
+    return ("Admin xabardor qilindi. Foydalanuvchiga mas'ul xodim tez orada "
+            "javob berishini ayting.")
+
+
 # ---------- 2) Modelga beriladigan tavsiflar (JSON Schema) ----------
 # Tavsif (description) juda muhim: model toolni QACHON ishlatishni shundan biladi.
 
@@ -115,11 +122,29 @@ TOOLS = [
             "additionalProperties": False,
         },
     },
+    {
+        "name": "escalate_to_human",
+        "description": (
+            "Savolni texnikumning mas'ul xodimiga (adminga) uzatadi. Quyidagi hollarda "
+            "ishlating: foydalanuvchi aniq odam/operator bilan gaplashmoqchi; bilim "
+            "bazasida javob yo'q va savol muhim (hujjat, to'lov, shikoyat); foydalanuvchi "
+            "norozi yoki asabiy. Oddiy savollar uchun ISHLATMANG."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string", "description": "Admin uchun 1-2 gaplik xulosa: kim, nima so'radi, nima kerak."}
+            },
+            "required": ["summary"],
+            "additionalProperties": False,
+        },
+    },
 ]
 
 HANDLERS = {
     "get_current_time": get_current_time,
     "search_knowledge": search_knowledge,
+    "escalate_to_human": escalate_to_human,
 }
 
 

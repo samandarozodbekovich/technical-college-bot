@@ -37,6 +37,9 @@ Qoidalar:
   muhim muddatni o'tkazib yuborishi mumkin.
 - Kerakli ma'lumot topilmasa, o'zingizdan to'qimang. "Kontaktlar" bo'limini
   qidirib, foydalanuvchini qabul komissiyasi yoki adminga yo'naltiring.
+- Foydalanuvchi xodim/odam bilan gaplashmoqchi bo'lsa, shikoyat qilsa yoki muhim
+  savolga bazada javob bo'lmasa, escalate_to_human toolini chaqiring va
+  foydalanuvchiga mas'ul xodim tez orada javob berishini ayting.
 - Matnda [kvadrat qavs] ichidagi to'ldirilmagan joy bo'lsa, uni ma'lumot deb
   hisoblamang.
 - Telegram oddiy matn ko'rsatadi: Markdown belgilarini (**, #) ishlatmang."""

@@ -10,11 +10,13 @@ matn qaytaradi. Yangi platforma qo'shish = bitta yangi adapter fayli.
 """
 import asyncio
 import logging
+import time
 import uuid
+from collections import defaultdict, deque
 from dataclasses import asdict, dataclass
 from typing import Awaitable, Callable, Protocol
 
-from . import memory
+from . import memory, traces
 from .agent import AgentError, run_agent
 
 log = logging.getLogger(__name__)
@@ -28,6 +30,7 @@ class Incoming:
     text: str
     reply_to: str = ""  # javob qayerga: Telegram chat, izoh (comment) yoki foydalanuvchi id
     kind: str = "dm"    # "dm" (shaxsiy xabar) yoki "comment" (ochiq izoh)
+    user: str = ""      # yozgan odamning id'si (spam cheklovi uchun)
 
 
 class Platform(Protocol):
@@ -37,15 +40,21 @@ class Platform(Protocol):
     async def send(self, msg: Incoming, text: str) -> None: ...
 
 
-AskAdmin = Callable[[str, Incoming, str], Awaitable[None]]
+# ask_admin(draft_id, msg, text, escalation): adminga loyiha yoki "odam kerak" xabari
+AskAdmin = Callable[[str, Incoming, str, str | None], Awaitable[None]]
 
 
 class Hub:
-    def __init__(self, store, model: str, needs_approval: frozenset[str] = frozenset()) -> None:
+    def __init__(self, store, model: str, needs_approval: frozenset[str] = frozenset(),
+                 rate_limit: int = 6) -> None:
         self.store = store
         self.model = model
         self.platforms: dict[str, Platform] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        # Spam cheklovi: bitta odamdan daqiqasiga rate_limit tadan ortiq xabar agentga bormaydi
+        # (har bir xabar Gemini kvotasini sarflaydi).
+        self.rate_limit = rate_limit
+        self._recent: dict[str, deque] = defaultdict(deque)
         # HUMAN-IN-THE-LOOP: shu platformalardagi javoblar avval adminga ko'rsatiladi.
         self.needs_approval = needs_approval
         self.ask_admin: AskAdmin | None = None  # Telegram adapteri ulaydi
@@ -53,35 +62,59 @@ class Hub:
     def add(self, platform: Platform) -> None:
         self.platforms[platform.name] = platform
 
-    async def answer(self, msg: Incoming) -> tuple[str, bool]:
+    def _too_fast(self, msg: Incoming) -> bool:
+        """Sirpanuvchi oyna (sliding window): oxirgi 60 soniyadagi xabarlarni sanaydi."""
+        q, now = self._recent[f"{msg.platform}:{msg.user or msg.chat_id}"], time.monotonic()
+        while q and now - q[0] > 60:
+            q.popleft()
+        q.append(now)
+        return len(q) > self.rate_limit
+
+    async def answer(self, msg: Incoming) -> tuple[str, bool, list[dict]]:
         """Tarixni o'qiydi, agentni yuritadi, tarixni saqlaydi.
-        (javob_matni, muvaffaqiyatlimi) qaytaradi."""
+        (javob_matni, muvaffaqiyatlimi, chaqirilgan_toollar) qaytaradi."""
         key = f"{msg.platform}:{msg.chat_id}"
         # Bitta suhbatga ikki xabar birdan kelsa, tarix aralashib ketmasin: navbat (lock).
         async with self._locks.setdefault(key, asyncio.Lock()):
             history = await memory.load_history(self.store, key)
+            start = len(history)
             try:
                 reply = await run_agent(history, msg.text, self.model)
             except AgentError as exc:
-                return str(exc), False  # xato matni tarixga yozilmaydi
+                return str(exc), False, []  # xato matni tarixga yozilmaydi
             await memory.save_history(self.store, key, history)
-            return reply, True
+            return reply, True, traces.tool_calls(history[start:])
 
     async def handle(self, platform: Platform, msg: Incoming) -> None:
         """Adapterlar shuni chaqiradi: javob tayyorlab, platformaga yuboradi
         (yoki tasdiq kerak bo'lsa, adminga loyiha sifatida jo'natadi)."""
         try:
-            reply, ok = await self.answer(msg)
+            if self._too_fast(msg):
+                log.warning("%s: %s juda tez yozmoqda, xabar o'tkazib yuborildi", msg.platform, msg.user or msg.chat_id)
+                traces.write("rate_limited", platform=msg.platform, chat_id=msg.chat_id, user=msg.user)
+                return
+            started = time.monotonic()
+            reply, ok, tools = await self.answer(msg)
+            draft_id = uuid.uuid4().hex[:10]
+            traces.write("answer", draft_id=draft_id, platform=msg.platform, kind=msg.kind,
+                         chat_id=msg.chat_id, question=msg.text, answer=reply, ok=ok, tools=tools,
+                         ms=int((time.monotonic() - started) * 1000))
             if not ok and msg.kind == "comment":
                 log.warning("%s izohiga javob yozilmadi: %s", msg.platform, reply)
                 return  # "limit tugadi" kabi xatoni ochiq izohga yozmaymiz
-            if ok and msg.platform in self.needs_approval:
-                draft_id = uuid.uuid4().hex[:10]
+            escalation = next((t["args"].get("summary", "") for t in tools if t["name"] == "escalate_to_human"), None)
+            needs_approval = ok and msg.platform in self.needs_approval
+            if needs_approval or escalation is not None:
+                # Loyiha xotiraga yoziladi: admin tugma bosganda yoki reply qilganda shu kerak bo'ladi.
                 await self.store.set(f"draft:{draft_id}", {
-                    "platform": platform.name, "msg": asdict(msg), "text": reply})
-                await self.ask_admin(draft_id, msg, reply)
-                return
-            await platform.send(msg, reply)
+                    "platform": platform.name, "msg": asdict(msg),
+                    "text": "" if escalation is not None and not needs_approval else reply})
+                if self.ask_admin is None:
+                    log.warning("Odamga uzatish so'raldi, lekin ADMIN_CHAT_ID sozlanmagan")
+                else:
+                    await self.ask_admin(draft_id, msg, reply, escalation)
+            if not needs_approval:
+                await platform.send(msg, reply)
         except Exception:  # bitta xabardagi xato butun botni to'xtatmasin
             log.exception("%s xabarini qayta ishlashda xato", msg.platform)
 
@@ -92,7 +125,11 @@ class Hub:
             return "Bu loyiha topilmadi yoki allaqachon hal qilingan."
         await self.store.delete(f"draft:{draft_id}")  # ikki marta yuborilmasin
         if not approve:
+            traces.write("decision", draft_id=draft_id, approve=False)
             return "Rad etildi, hech narsa yuborilmadi."
+        if not (text or draft["text"]):
+            await self.store.set(f"draft:{draft_id}", draft)
+            return "Javob matni yo'q: shu xabarga reply qilib yozing."
         msg = Incoming(**draft["msg"])
         try:
             await self.platforms[draft["platform"]].send(msg, text or draft["text"])
@@ -100,6 +137,7 @@ class Hub:
             log.exception("Tasdiqlangan javobni yuborib bo'lmadi")
             await self.store.set(f"draft:{draft_id}", draft)  # qayta urinish mumkin bo'lsin
             return f"Yuborishda xato: {str(exc)[:150]}"
+        traces.write("decision", draft_id=draft_id, approve=True, edited=bool(text), text=text or draft["text"])
         return "Yuborildi" + (" (tahrirlangan matn)." if text else ".")
 
     async def run(self) -> None:

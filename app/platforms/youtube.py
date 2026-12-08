@@ -38,7 +38,7 @@ def new_comments(items: list[dict], seen: set[str], channel_id: str) -> list[Inc
         if author == channel_id:  # o'zimizning izohimizga javob bermaymiz
             continue
         result.append(Incoming("youtube", chat_id=item["id"], text=top["textOriginal"],
-                               reply_to=item["id"], kind="comment"))
+                               reply_to=item["id"], kind="comment", user=author or ""))
     return result
 
 

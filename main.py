@@ -14,7 +14,8 @@ from app.platforms.youtube import YouTube
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = load_settings()
-    hub = Hub(open_store(settings.memory_url), settings.model, settings.approval_platforms)
+    hub = Hub(open_store(settings.memory_url), settings.model, settings.approval_platforms,
+              settings.rate_limit_per_min)
     if settings.telegram_token:
         telegram = Telegram(settings)
         hub.add(telegram)

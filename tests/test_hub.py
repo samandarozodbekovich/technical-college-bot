@@ -1,6 +1,7 @@
 """Hub va xotira testlari. Gemini'ga so'rov yubormaydi (run_agent soxta).
 Redis/Postgres testi faqat TEST_REDIS_URL / TEST_POSTGRES_URL berilsa ishlaydi."""
 import asyncio
+import json
 import os
 
 import pytest
@@ -63,7 +64,7 @@ def test_approval_flow(monkeypatch):
         hub.add(platform)
         asked = []
 
-        async def ask_admin(draft_id, msg, text):
+        async def ask_admin(draft_id, msg, text, escalation):
             asked.append(draft_id)
         hub.ask_admin = ask_admin
 
@@ -76,3 +77,47 @@ def test_approval_flow(monkeypatch):
         return platform.sent
 
     assert asyncio.run(scenario()) == [("c1", "javob: narxi?"), ("c2", "Tahrirlangan javob")]
+
+
+def test_escalation_and_traces(monkeypatch, tmp_traces):
+    async def escalating_agent(history, text, model):
+        history.append(types.Content(role="user", parts=[types.Part.from_text(text=text)]))
+        history.append(types.Content(role="model", parts=[types.Part.from_function_call(
+            name="escalate_to_human", args={"summary": "Shikoyat: hujjat qabul qilinmadi"})]))
+        history.append(types.Content(role="model", parts=[types.Part.from_text(text="Xodim javob beradi.")]))
+        return "Xodim javob beradi."
+    monkeypatch.setattr(hub_module, "run_agent", escalating_agent)
+
+    async def scenario():
+        hub, platform = Hub(memory.MemoryStore(), "m"), FakePlatform()
+        hub.add(platform)
+        asked = []
+
+        async def ask_admin(draft_id, msg, text, escalation):
+            asked.append((draft_id, escalation))
+        hub.ask_admin = ask_admin
+        await hub.handle(platform, Incoming("fake", "u1", "Operator kerak!", "u1"))
+        draft_id = asked[0][0]
+        assert (await hub.decide(draft_id, approve=True)).startswith("Javob matni yo'q")  # tugma emas, reply kerak
+        assert await hub.decide(draft_id, approve=True, text="Salom, men adminman") == "Yuborildi (tahrirlangan matn)."
+        return platform.sent, asked
+
+    sent, asked = asyncio.run(scenario())
+    assert asked[0][1] == "Shikoyat: hujjat qabul qilinmadi"
+    assert sent == [("u1", "Xodim javob beradi."), ("u1", "Salom, men adminman")]  # agent javobi darhol ketadi
+    rows = [json.loads(line) for line in tmp_traces.read_text(encoding="utf-8").splitlines()]
+    assert [r["event"] for r in rows] == ["answer", "decision"]
+    assert rows[0]["tools"][0]["name"] == "escalate_to_human"
+
+
+def test_rate_limit(monkeypatch):
+    monkeypatch.setattr(hub_module, "run_agent", fake_agent)
+
+    async def scenario():
+        hub, platform = Hub(memory.MemoryStore(), "m", rate_limit=2), FakePlatform()
+        for i in range(4):
+            await hub.handle(platform, Incoming("fake", f"c{i}", "spam", f"c{i}", "comment", user="bot1"))
+        await hub.handle(platform, Incoming("fake", "c9", "savol", "c9", "comment", user="odam"))
+        return platform.sent
+
+    assert [r for r, _ in asyncio.run(scenario())] == ["c0", "c1", "c9"]

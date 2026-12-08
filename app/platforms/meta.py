@@ -47,7 +47,7 @@ def parse_events(data: dict) -> list[Incoming]:
             if message.get("is_echo") or not message.get("text"):  # o'zimiz yuborgan yoki rasm/stiker
                 continue
             sender = ev["sender"]["id"]
-            result.append(Incoming(platform, chat_id=sender, text=message["text"], reply_to=sender))
+            result.append(Incoming(platform, chat_id=sender, text=message["text"], reply_to=sender, user=sender))
         # 2) Izohlar
         for ch in entry.get("changes", []):
             v = ch.get("value", {})
@@ -58,7 +58,7 @@ def parse_events(data: dict) -> list[Incoming]:
             else:
                 continue
             if cid and text and author != own_id:  # o'z izohimizga javob yozib, cheksiz siklga tushmaymiz
-                result.append(Incoming(platform, chat_id=cid, text=text, reply_to=cid, kind="comment"))
+                result.append(Incoming(platform, chat_id=cid, text=text, reply_to=cid, kind="comment", user=author or ""))
     return result
 
 

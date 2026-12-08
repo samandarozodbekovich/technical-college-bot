@@ -23,6 +23,7 @@ class Settings:
     # Inson tasdig'i: shu platformalarning javoblari avval admin chatga boradi
     approval_platforms: frozenset[str]
     admin_chat_id: int  # 0 = yo'q
+    rate_limit_per_min: int  # bitta odamdan daqiqasiga nechta xabar
     # YouTube (scripts/youtube_auth.py to'ldiradi)
     youtube_client_id: str
     youtube_client_secret: str
@@ -49,6 +50,7 @@ def load_settings() -> Settings:
         allowed_user_ids=frozenset(int(x) for x in ids.split(",") if x.strip()),
         approval_platforms=frozenset(x.strip() for x in _env("APPROVAL_PLATFORMS").split(",") if x.strip()),
         admin_chat_id=int(_env("ADMIN_CHAT_ID", "0")),
+        rate_limit_per_min=int(_env("RATE_LIMIT_PER_MIN", "6")),
         youtube_client_id=_env("YOUTUBE_CLIENT_ID"),
         youtube_client_secret=_env("YOUTUBE_CLIENT_SECRET"),
         youtube_refresh_token=_env("YOUTUBE_REFRESH_TOKEN"),

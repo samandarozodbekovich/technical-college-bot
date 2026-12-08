@@ -23,9 +23,9 @@ IG_COMMENT = {"object": "instagram", "entry": [{"id": "IG", "changes": [
 
 
 def test_parse_events():
-    assert parse_events(DM) == [Incoming("facebook", "U1", "Salom", "U1")]
-    assert parse_events(FB_COMMENT) == [Incoming("facebook", "C1", "Narxi?", "C1", "comment")]
-    assert parse_events(IG_COMMENT) == [Incoming("instagram", "IC1", "Manzil?", "IC1", "comment")]
+    assert parse_events(DM) == [Incoming("facebook", "U1", "Salom", "U1", user="U1")]
+    assert parse_events(FB_COMMENT) == [Incoming("facebook", "C1", "Narxi?", "C1", "comment", "U2")]
+    assert parse_events(IG_COMMENT) == [Incoming("instagram", "IC1", "Manzil?", "IC1", "comment", "U3")]
 
 
 class FakeHub:
