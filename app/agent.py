@@ -1,17 +1,17 @@
-"""AGENT LOOP — loyihaning yuragi (Gemini, google-genai SDK).
+"""AGENT LOOP — the heart of the project (Gemini, google-genai SDK).
 
-Agent = model + toollar + sikl (loop):
+Agent = model + tools + loop:
 
-  1. Foydalanuvchi xabarini tarixga qo'shamiz.
-  2. Butun tarixni + toollar ro'yxatini + system promptni modelga yuboramiz.
-  3. Javobni tekshiramiz:
-       - response.function_calls bor -> toollarni ishga tushiramiz, natijani
-                                         tarixga qo'shamiz va 2-qadamga qaytamiz.
-       - yo'q                         -> model matn yozdi, foydalanuvchiga beramiz.
-  4. Cheksiz aylanib qolmaslik uchun MAX_STEPS chegarasi bor.
+  1. Append the user's message to the history.
+  2. Send the whole history + the tool list + the system prompt to the model.
+  3. Inspect the response:
+       - response.function_calls present -> run the tools, append the results
+                                             to the history and go back to step 2.
+       - none                            -> the model wrote text; return it to the user.
+  4. A MAX_STEPS limit prevents looping forever.
 
-SDK'da siklni yashirin bajaradigan "automatic function calling" bor. Biz uni
-ATAYIN o'chirib qo'yamiz: maqsad siklni o'z ko'zimiz bilan ko'rish.
+The SDK has "automatic function calling", which runs this loop behind the scenes.
+We disable it ON PURPOSE: the goal is to see the loop with our own eyes.
 """
 import logging
 import re
@@ -25,13 +25,14 @@ log = logging.getLogger(__name__)
 
 MAX_STEPS = 10
 
-# Kichik model (flash-lite) o'zbekcha baza va promptdan keyin ruscha savolga ham o'zbekcha
-# javob qaytardi (evals/rus-tili). Yozuvni (kirill/lotin) kod bilan aniqlab, eslatma qo'shamiz.
-# Tilni emas, YOZUVNI aytamiz: o'zbekcha kirillda yozganlar ham bor.
+# The small model (flash-lite), given an Uzbek knowledge base and prompt, answered Russian
+# questions in Uzbek too (evals/rus-tili). We detect the script (Cyrillic/Latin) in code and add a hint.
+# We name the SCRIPT, not the language: some people write Uzbek in Cyrillic.
 CYRILLIC_HINT = ("(Eslatma: foydalanuvchi kirill yozuvida yozdi. Javobni aynan uning tilida "
                  "va kirill yozuvida yozing.)")
 
-# SYSTEM PROMPT — agentning "ish yo'riqnomasi". U har bir so'rovda yuboriladi.
+# SYSTEM PROMPT — the agent's "job description". It is sent with every request.
+# Kept in Uzbek on purpose: it is model-facing text tuned with the evals.
 SYSTEM_PROMPT = """Siz 2-son texnikumning ijtimoiy tarmoqlardagi (Telegram, YouTube, Instagram,
 Facebook) rasmiy yordamchisisiz.
 Abituriyentlar, ota-onalar va o'quvchilarning savollariga javob berasiz.
@@ -76,12 +77,12 @@ _CONFIG = types.GenerateContentConfig(
 
 
 class AgentError(Exception):
-    """Foydalanuvchiga ko'rsatsa bo'ladigan xato (bot.py va cli.py ushlaydi)."""
+    """An error that is safe to show to the user (caught by the platforms and cli.py)."""
 
 
 async def run_agent(history: list, user_text: str, model: str) -> str:
-    """Bitta xabar uchun agent siklini yuritadi va yakuniy matnni qaytaradi.
-    `history` joyida (in place) yangilanadi."""
+    """Runs the agent loop for one message and returns the final text.
+    `history` is updated in place."""
     start_len = len(history)
     parts = [types.Part.from_text(text=user_text)]
     if re.search(r"[а-яёўқғҳА-ЯЁЎҚҒҲ]{3,}", user_text):
@@ -93,12 +94,12 @@ async def run_agent(history: list, user_text: str, model: str) -> str:
                 model=model, contents=history, config=_CONFIG
             )
             calls = response.function_calls or []
-            log.info("qadam=%s function_calls=%s", step, [c.name for c in calls])
+            log.info("step=%s function_calls=%s", step, [c.name for c in calls])
 
             if not response.candidates or response.candidates[0].content is None:
-                return "Kechirasiz, bu so'rovga javob bera olmayman."  # masalan, xavfsizlik filtri
+                return "Kechirasiz, bu so'rovga javob bera olmayman."  # e.g. the safety filter
 
-            # Model javobini tarixga O'ZGARTIRMASDAN qo'shamiz (ichida "thought signature" bor).
+            # Append the model's reply to the history UNCHANGED (it contains a "thought signature").
             history.append(response.candidates[0].content)
 
             if not calls:
@@ -113,16 +114,16 @@ async def run_agent(history: list, user_text: str, model: str) -> str:
                     id=call.id,
                     response={"error": result} if is_error else {"result": result},
                 ))
-            # Barcha tool natijalari BITTA "user" xabarida qaytariladi.
+            # All tool results go back in ONE "user" message.
             history.append(types.Content(role="user", parts=parts))
 
         return "Kechirasiz, javob tayyorlash juda ko'p qadam oldi. Savolni soddaroq yozib ko'ring."
 
     except Exception as exc:
-        # Xato bo'lsa tarixni tiklaymiz, aks holda javobsiz qolgan tool so'rovi
-        # keyingi so'rovlarni buzadi.
+        # On error, roll the history back; otherwise an unanswered tool call
+        # would break every following request.
         del history[start_len:]
-        log.exception("Gemini so'rovi muvaffaqiyatsiz")
+        log.exception("Gemini request failed")
         if isinstance(exc, errors.APIError) and exc.code == 429:
             raise AgentError("Bepul limit tugadi yoki so'rovlar juda tez. Bir daqiqadan keyin qayta yozing.") from exc
         if isinstance(exc, errors.APIError) and (exc.code == 403 or "API_KEY_INVALID" in str(exc)):

@@ -1,15 +1,15 @@
-"""RAG yordamchilari: ma'no bo'yicha (semantic) qidiruv va natijalarni birlashtirish.
+"""RAG helpers: semantic search and merging of result lists.
 
-EMBEDDING — matnni sonlar vektoriga aylantirish. Ma'nosi yaqin matnlarning
-vektorlari ham yaqin bo'ladi: "Qancha pul to'lash kerak?" va "To'lov-kontrakt"
-umumiy so'zi bo'lmasa ham yaqin chiqadi. Yaqinlik = kosinus o'xshashlik
-(normallangan vektorlarning skalyar ko'paytmasi).
+EMBEDDING — turning text into a vector of numbers. Texts with similar meaning get
+similar vectors: "How much do I have to pay?" and "Tuition fee" end up close even
+without a shared word. Closeness = cosine similarity (the dot product of
+normalized vectors).
 
-HYBRID qidiruv: kalit so'z qidiruvi (aniq so'zlar, nomlar, raqamlar uchun yaxshi)
-va embedding qidiruvi (boshqa so'zlar bilan berilgan savollar uchun yaxshi)
-natijalarini RRF (Reciprocal Rank Fusion) bilan birlashtiramiz:
-    ball(hujjat) = Σ 1 / (60 + o'rni)   — har bir ro'yxatdagi o'rni bo'yicha.
-Ballarni emas, o'rinlarni qo'shamiz: ikki xil usulning ballari solishtirib bo'lmaydi.
+HYBRID search: we merge keyword search (good for exact words, names, numbers)
+and embedding search (good for questions phrased in other words) with
+RRF (Reciprocal Rank Fusion):
+    score(doc) = Σ 1 / (60 + rank)   — over the doc's rank in each list.
+We add ranks, not scores: scores from two different methods are not comparable.
 """
 import hashlib
 import math
@@ -19,9 +19,9 @@ from google.genai import types
 
 from .llm import client
 
-DIM = 768  # 3072 o'rniga 768 o'lcham: sifat deyarli bir xil, xotira 4 baravar kam
+DIM = 768  # 768 dimensions instead of 3072: nearly the same quality, 4x less memory
 
-_cache: dict[str, list[float]] = {}  # matn xeshi -> vektor (bo'lim o'zgarmasa qayta hisoblanmaydi)
+_cache: dict[str, list[float]] = {}  # text hash -> vector (not recomputed while a section is unchanged)
 
 
 def _model() -> str:
@@ -34,13 +34,13 @@ async def _embed(texts: list[str], task: str) -> list[list[float]]:
         config=types.EmbedContentConfig(task_type=task, output_dimensionality=DIM))
     vectors = []
     for e in response.embeddings:
-        norm = math.sqrt(sum(x * x for x in e.values))  # 3072 dan kichik o'lchamda normallash kerak
+        norm = math.sqrt(sum(x * x for x in e.values))  # below 3072 dimensions the vectors must be normalized
         vectors.append([x / norm for x in e.values])
     return vectors
 
 
 async def semantic_rank(query: str, docs: list[str]) -> list[int]:
-    """Hujjat indekslarini so'rovga ma'no jihatdan yaqinligi bo'yicha tartiblaydi."""
+    """Orders document indexes by semantic closeness to the query."""
     keys = [hashlib.sha1(f"{_model()}:{d}".encode()).hexdigest() for d in docs]
     missing = [i for i, k in enumerate(keys) if k not in _cache]
     if missing:

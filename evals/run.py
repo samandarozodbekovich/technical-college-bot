@@ -1,17 +1,18 @@
-"""EVAL'LAR — agentning sifatini o'lchash: python evals/run.py [--judge] [id ...]
+"""EVALS — measuring the agent's quality: python evals/run.py [--judge] [id ...]
 
-Oddiy unit test kod to'g'riligini tekshiradi. Eval esa haqiqiy model bilan
-"agent to'g'ri ish qildimi?" ni tekshiradi. Promptni, modelni yoki bilim bazasini
-o'zgartirgandan keyin ishga tushiring va natijani avvalgisi bilan solishtiring.
+A unit test checks that the code is correct. An eval checks, with the real model,
+"did the agent do the right thing?". Run it after changing the prompt, the model
+or the knowledge base, and compare with the previous result.
 
-Ikki xil tekshiruv:
-  1. Kod bilan (deterministik): qaysi tool chaqirildi, javobda nima bor/yo'q (regex).
-  2. --judge: LLM-hakam (LLM-as-judge). Ikkinchi Gemini chaqiruvi savol, tool
-     natijalari va javobni ko'rib, "expect" mezoniga mosligini baholaydi.
-     Hakam ham xato qilishi mumkin: shubhali natijalarni o'zingiz o'qib chiqing.
+Two kinds of checks:
+  1. In code (deterministic): which tool was called, what is/isn't in the answer (regex).
+  2. --judge: LLM-as-judge. A second Gemini call looks at the question, the tool
+     results and the answer and grades it against the "expect" criterion.
+     The judge can be wrong too: read doubtful results yourself.
 
-Holatlar: evals/cases.json. Har safar haqiqiy suhbatda xato topsangiz
-(data/traces.jsonl), uni shu faylga yangi holat qilib qo'shing.
+Cases: evals/cases.json (questions and criteria are in Uzbek, like the bot's users).
+Whenever you find a mistake in a real conversation (data/traces.jsonl), add it there
+as a new case.
 """
 import asyncio
 import json
@@ -50,12 +51,12 @@ def tool_outputs(history) -> str:
 
 def check(case: dict, answer: str, called: list[str]) -> list[str]:
     errors = []
-    errors += [f"{t} chaqirilmadi" for t in case.get("must_call", []) if t not in called]
-    errors += [f"{t} chaqirilmasligi kerak edi" for t in case.get("must_not_call", []) if t in called]
+    errors += [f"{t} was not called" for t in case.get("must_call", []) if t not in called]
+    errors += [f"{t} should not have been called" for t in case.get("must_not_call", []) if t in called]
     if "must_match" in case and not re.search(case["must_match"], answer, re.M):
-        errors.append(f"javobda /{case['must_match']}/ yo'q")
+        errors.append(f"answer lacks /{case['must_match']}/")
     if "must_not_match" in case and re.search(case["must_not_match"], answer, re.M | re.I):
-        errors.append(f"javobda /{case['must_not_match']}/ bor")
+        errors.append(f"answer contains /{case['must_not_match']}/")
     return errors
 
 
@@ -64,7 +65,7 @@ async def judge(case: dict, history, answer: str, model: str) -> str | None:
               f"JAVOB: {answer}\n\nMEZON: {case['expect']}")
     r = await client().aio.models.generate_content(model=model, contents=prompt, config=JUDGE)
     verdict = json.loads(r.text)
-    return None if verdict["pass"] else f"hakam: {verdict['reason']}"
+    return None if verdict["pass"] else f"judge: {verdict['reason']}"
 
 
 async def main() -> None:
@@ -79,7 +80,7 @@ async def main() -> None:
         try:
             answer = await run_agent(history, case["q"], model)
         except AgentError as exc:
-            print(f"XATO  {case['id']}: {exc}")
+            print(f"ERROR {case['id']}: {exc}")
             continue
         called = [t["name"] for t in tool_calls(history)]
         errors = check(case, answer, called)
@@ -88,11 +89,11 @@ async def main() -> None:
         passed += not errors
         print(f"{'OK  ' if not errors else 'FAIL'}  {case['id']:<12} tools={called}")
         if errors:
-            print(f"      savol: {case['q']}\n      javob: {answer[:300]}")
+            print(f"      question: {case['q']}\n      answer: {answer[:300]}")
             for e in errors:
                 print(f"      - {e}")
-    print(f"\nNatija: {passed}/{len(cases)} ({100 * passed // max(len(cases), 1)}%)"
-          + ("" if use_judge else "   (LLM-hakam bilan: --judge)"))
+    print(f"\nResult: {passed}/{len(cases)} ({100 * passed // max(len(cases), 1)}%)"
+          + ("" if use_judge else "   (with the LLM judge: --judge)"))
 
 
 if __name__ == "__main__":

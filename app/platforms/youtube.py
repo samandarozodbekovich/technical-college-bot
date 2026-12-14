@@ -1,14 +1,14 @@
-"""YouTube adapteri (Data API v3, OAuth 2.0).
+"""YouTube adapter (Data API v3, OAuth 2.0).
 
-YouTube webhook bermaydi, shuning uchun "polling": har N soniyada kanalning
-eng yangi izohlarini so'raymiz va hali javob berilmaganlariga javob yozamiz.
+YouTube has no webhooks, so we "poll": every N seconds we fetch the channel's
+newest comments and reply to the ones not answered yet.
 
-Kvota (kuniga 10 000 birlik bepul):
-  commentThreads.list = 1 birlik  (har 60 soniyada -> kuniga ~1440)
-  comments.insert     = 50 birlik (kuniga ~170 ta javob)
+Quota (10,000 units per day for free):
+  commentThreads.list = 1 unit   (every 60 seconds -> ~1440 per day)
+  comments.insert     = 50 units (~170 replies per day)
 
-Kirish: kanal egasining OAuth "refresh token"i (bir marta scripts/youtube_auth.py
-bilan olinadi). Refresh token'dan har soatda yangi "access token" olamiz.
+Auth: the channel owner's OAuth "refresh token" (obtained once with
+scripts/youtube_auth.py). We exchange it for a new "access token" every hour.
 """
 import asyncio
 import logging
@@ -23,19 +23,19 @@ log = logging.getLogger(__name__)
 API = "https://www.googleapis.com/youtube/v3"
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 SEEN_KEY = "youtube:seen"
-SEEN_LIMIT = 1000  # shuncha oxirgi izoh id'sini eslab qolamiz
+SEEN_LIMIT = 1000  # how many recent comment ids we remember
 
 
 def new_comments(items: list[dict], seen: set[str], channel_id: str) -> list[Incoming]:
-    """API javobidan hali javob berilmagan, begona odamlar yozgan izohlarni ajratadi."""
+    """Picks comments from the API response that are unanswered and written by other people."""
     result = []
-    for item in reversed(items):  # API eng yangisini birinchi beradi; biz eskisidan boshlaymiz
+    for item in reversed(items):  # the API returns newest first; we start from the oldest
         top = item["snippet"]["topLevelComment"]["snippet"]
         if item["id"] in seen:
             continue
         seen.add(item["id"])
         author = top.get("authorChannelId", {}).get("value")
-        if author == channel_id:  # o'zimizning izohimizga javob bermaymiz
+        if author == channel_id:  # never reply to our own comments
             continue
         result.append(Incoming("youtube", chat_id=item["id"], text=top["textOriginal"],
                                reply_to=item["id"], kind="comment", user=author or ""))
@@ -52,7 +52,7 @@ class YouTube:
         self.channel_id = ""
 
     async def _auth(self) -> dict:
-        if time.time() > self._token_until:  # access token ~1 soat yashaydi
+        if time.time() > self._token_until:  # an access token lives ~1 hour
             async with self.http.post(TOKEN_URL, data={
                 "client_id": self.s.youtube_client_id,
                 "client_secret": self.s.youtube_client_secret,
@@ -61,7 +61,7 @@ class YouTube:
             }) as r:
                 data = await r.json()
                 if r.status != 200:
-                    raise RuntimeError(f"YouTube OAuth xatosi: {data.get('error')}. scripts/youtube_auth.py ni qayta ishga tushiring.")
+                    raise RuntimeError(f"YouTube OAuth error: {data.get('error')}. Run scripts/youtube_auth.py again.")
             self._token = data["access_token"]
             self._token_until = time.time() + data["expires_in"] - 60
         return {"Authorization": f"Bearer {self._token}"}
@@ -74,7 +74,7 @@ class YouTube:
             return data
 
     async def send(self, msg: Incoming, text: str) -> None:
-        # Izohga javob (reply). Ochiq joy, shuning uchun 5-qadamdagi tasdiq tavsiya etiladi.
+        # Reply to a comment. It is public, so human approval (APPROVAL_PLATFORMS) is recommended.
         await self._api("POST", "comments", params={"part": "snippet"},
                         json={"snippet": {"parentId": msg.reply_to, "textOriginal": text}})
 
@@ -86,27 +86,38 @@ class YouTube:
         items = data.get("items", [])
         saved = await hub.store.get(SEEN_KEY)
         if saved is None:
-            # Birinchi ishga tushish: eski izohlarga javob yozmaymiz, faqat "ko'rildi" deb belgilaymiz.
+            # First run: don't reply to old comments, just mark them as "seen".
             await hub.store.set(SEEN_KEY, [i["id"] for i in items])
-            log.info("YouTube: %s ta eski izoh o'tkazib yuborildi", len(items))
+            log.info("YouTube: skipped %s old comments", len(items))
             return
         seen = set(saved)
         new_ids = [i["id"] for i in items if i["id"] not in seen]
         fresh = new_comments(items, seen, self.channel_id)
-        # Avval saqlaymiz: javobda xato bo'lsa ham bir izohga qayta-qayta yozmaymiz.
+        # Save first: even if replying fails, we never answer one comment over and over.
         await hub.store.set(SEEN_KEY, (saved + new_ids)[-SEEN_LIMIT:])
         for msg in fresh:
-            log.info("YouTube: yangi izoh %s", msg.chat_id)
+            log.info("YouTube: new comment %s", msg.chat_id)
             await hub.handle(self, msg)
+
+    async def _connect(self) -> None:
+        me = await self._api("GET", "channels", params={"part": "id,snippet", "mine": "true"})
+        self.channel_id = me["items"][0]["id"]
+        log.info("Connected to YouTube: %s", me["items"][0]["snippet"]["title"])
+
+    async def poll_once(self, hub: Hub) -> None:
+        """One check, for a scheduled call (webhook.py /cron/youtube) instead of the run() loop."""
+        if self.http is None:
+            self.http = aiohttp.ClientSession()
+        if not self.channel_id:
+            await self._connect()
+        await self._poll(hub)
 
     async def run(self, hub: Hub) -> None:
         async with aiohttp.ClientSession() as self.http:
-            me = await self._api("GET", "channels", params={"part": "id,snippet", "mine": "true"})
-            self.channel_id = me["items"][0]["id"]
-            log.info("YouTube'ga ulandi: %s", me["items"][0]["snippet"]["title"])
+            await self._connect()
             while True:
                 try:
                     await self._poll(hub)
-                except Exception:  # tarmoq uzilsa ham sikl to'xtamasin
-                    log.exception("YouTube polling xatosi")
+                except Exception:  # keep looping even if the network drops
+                    log.exception("YouTube polling error")
                 await asyncio.sleep(self.s.youtube_poll_seconds)

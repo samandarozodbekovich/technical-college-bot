@@ -1,14 +1,32 @@
-"""Ishga tushirish: python main.py
-.env da sozlangan har bir platforma bir vaqtda ishga tushadi."""
+"""Entry point: python main.py
+Starts every platform configured in .env plus the admin panel
+(http://127.0.0.1:8001/admin) at the same time."""
 import asyncio
 import logging
+import os
 
+import uvicorn
+
+from admin import app as admin_app
 from app.config import load_settings
 from app.hub import Hub
 from app.memory import open_store
 from app.platforms.meta import Meta
 from app.platforms.telegram import Telegram
 from app.platforms.youtube import YouTube
+
+
+async def run_admin() -> None:
+    """The admin panel runs in the bot's process: both share one asyncio loop."""
+    port = int(os.getenv("ADMIN_PORT", "8001"))
+    # Docker sets ADMIN_HOST=0.0.0.0; compose still publishes the port only on the host's 127.0.0.1.
+    host = os.getenv("ADMIN_HOST", "127.0.0.1")
+    config = uvicorn.Config(admin_app, host=host, port=port, log_level="warning")
+    logging.info("Admin panel: http://127.0.0.1:%s/admin", port)
+    try:
+        await uvicorn.Server(config).serve()
+    except SystemExit:  # uvicorn exits if the port is taken — the bot keeps running
+        logging.error("Admin panel did not start: port %s is in use (is admin.py running separately?)", port)
 
 
 async def main() -> None:
@@ -20,18 +38,18 @@ async def main() -> None:
         telegram = Telegram(settings)
         hub.add(telegram)
         if settings.admin_chat_id:
-            hub.ask_admin = telegram.ask_admin  # javob loyihalari shu Telegram chatga boradi
+            hub.ask_admin = telegram.ask_admin  # reply drafts go to this Telegram chat
     if settings.youtube_refresh_token:
         hub.add(YouTube(settings))
     if settings.meta_page_token:
         if not (settings.meta_app_secret and settings.meta_verify_token):
-            raise SystemExit("META_APP_SECRET va META_VERIFY_TOKEN ham kerak (README).")
+            raise SystemExit("META_APP_SECRET and META_VERIFY_TOKEN are required too (see README).")
         hub.add(Meta(settings))
     if not hub.platforms:
-        raise SystemExit("Birorta platforma sozlanmagan. .env ni to'ldiring (README).")
-    logging.info("Ishga tushdi: model=%s, platformalar=%s, xotira=%s",
+        raise SystemExit("No platform is configured. Fill in .env (see README).")
+    logging.info("Started: model=%s, platforms=%s, memory=%s",
                  settings.model, list(hub.platforms), type(hub.store).__name__)
-    await hub.run()
+    await asyncio.gather(hub.run(), run_admin())
 
 
 if __name__ == "__main__":

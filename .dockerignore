@@ -1,7 +1,15 @@
 .env
 .venv
+venv
 .git
 __pycache__
+.pytest_cache
 tests
 docs
+evals
+secrets
 client_secret*.json
+*firebase-adminsdk*.json
+service-account*.json
+data/*.db
+data/traces.jsonl

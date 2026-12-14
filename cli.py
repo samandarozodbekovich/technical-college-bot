@@ -1,5 +1,5 @@
-"""Telegram'siz, terminalda agentni sinash: python cli.py
-Agent siklini o'rganish uchun eng qulay joy — loglarda har bir qadam ko'rinadi."""
+"""Try the agent in a terminal, without Telegram: python cli.py
+The best place to study the agent loop — every step shows up in the logs."""
 import asyncio
 import logging
 
@@ -11,10 +11,10 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     settings = load_settings()
     history: list = []
-    print(f"Model: {settings.model}. Chiqish uchun: exit")
+    print(f"Model: {settings.model}. Type exit to quit")
     while True:
         try:
-            text = input("\nSiz: ").strip()
+            text = input("\nYou: ").strip()
         except EOFError:
             break
         if text.lower() in {"exit", "quit"}:
@@ -24,7 +24,7 @@ async def main() -> None:
         try:
             print("Agent:", await run_agent(history, text, settings.model))
         except AgentError as exc:
-            print("Xato:", exc)
+            print("Error:", exc)
 
 
 if __name__ == "__main__":

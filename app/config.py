@@ -1,7 +1,8 @@
-"""Sozlamalar: hamma maxfiy qiymatlar .env faylidan o'qiladi.
-Har bir platforma ixtiyoriy: kaliti .env da bo'lsa yoqiladi, bo'lmasa o'chiq."""
+"""Settings: every secret is read from the .env file.
+Each platform is optional: it is enabled when its key is in .env, otherwise off."""
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -12,19 +13,33 @@ def _env(name: str, default: str = "") -> str:
     return os.getenv(name, "").strip() or default
 
 
+def sqlalchemy_url(url: str) -> str:
+    """A plain postgres:// URL (as Neon/Vercel give it) -> the psycopg 3 driver for SQLAlchemy."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+def database_url() -> str:
+    """Database for menu data and users. Default: data/bot.db (SQLite)."""
+    default = (Path(__file__).resolve().parent.parent / "data" / "bot.db").as_posix()
+    return sqlalchemy_url(_env("DATABASE_URL", f"sqlite:///{default}"))
+
+
 @dataclass(frozen=True)
 class Settings:
     model: str
-    memory_url: str  # bo'sh = RAM; redis://... yoki postgresql://...
+    memory_url: str  # empty = RAM; redis://... or postgresql://...
     # Telegram
     telegram_token: str
-    telegram_proxy: str  # ixtiyoriy, masalan socks5://127.0.0.1:1080
+    telegram_proxy: str  # optional, e.g. socks5://127.0.0.1:1080
     allowed_user_ids: frozenset[int]
-    # Inson tasdig'i: shu platformalarning javoblari avval admin chatga boradi
+    # Human approval: replies on these platforms go to the admin chat first
     approval_platforms: frozenset[str]
-    admin_chat_id: int  # 0 = yo'q
-    rate_limit_per_min: int  # bitta odamdan daqiqasiga nechta xabar
-    # YouTube (scripts/youtube_auth.py to'ldiradi)
+    admin_chat_id: int  # 0 = none
+    rate_limit_per_min: int  # messages per minute from one person
+    # YouTube (filled in by scripts/youtube_auth.py)
     youtube_client_id: str
     youtube_client_secret: str
     youtube_refresh_token: str
@@ -38,9 +53,9 @@ class Settings:
 
 
 def load_settings() -> Settings:
-    # Kalitning qiymatini hech qayerga chiqarmaymiz, faqat borligini tekshiramiz.
+    # Never print the key's value anywhere; only check that it exists.
     if not _env("GEMINI_API_KEY"):
-        raise SystemExit("GEMINI_API_KEY .env faylida yo'q.")
+        raise SystemExit("GEMINI_API_KEY is missing from .env.")
     ids = _env("ALLOWED_USER_IDS")
     return Settings(
         model=_env("GEMINI_MODEL", "gemini-3.5-flash-lite"),

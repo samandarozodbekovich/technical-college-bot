@@ -1,0 +1,100 @@
+{
+  "pages": {
+    "welcome": {
+      "uz": "Assalomu alaykum! Zarafshon shahar 2-son texnikumi botiga xush kelibsiz.\nMenyudan bo'limni tanlang yoki savolingizni yozing.",
+      "ru": "Здравствуйте! Добро пожаловать в бот техникума №2 города Зарафшан.\nВыберите раздел в меню или напишите вопрос."
+    },
+    "qabul_yili": {"uz": "2027/2028", "ru": "2027/2028"},
+    "about": {
+      "uz": "🏫 Zarafshon shahar 2-son texnikumi\n(avvalgi nomlari: Zarafshon shahar kasb-hunar maktabi, Zarafshon shahar 2-sonli politexnikumi)\n\nTexnikumda: o'quv ustaxonalari, faollar zali, kutubxona, oshxona, bepul yotoqxona, karyera markazi, psixologlar. Darsdan keyin ingliz tili, fizika va matematika to'garaklari.\n\nO'qish to'liq davlat granti asosida (bepul), kontrakt yo'q.\nHamkorlar: NKMK AJ korxonalarida amaliyot; \"AREL KONFEKSIYON\" bilan dual ta'lim va bitiruvchilarni ishga olish.\n\nIsh vaqti: Dushanba–Shanba 08:00–17:00.",
+      "ru": "🏫 Техникум №2 города Зарафшан\n(прежние названия: профессиональная школа г. Зарафшан, политехникум №2 г. Зарафшан)\n\nВ техникуме: учебные мастерские, актовый зал, библиотека, столовая, бесплатное общежитие, карьерный центр, психологи. После занятий кружки английского языка, физики и математики.\n\nОбучение полностью за счёт государственного гранта (бесплатно), контракта нет.\nПартнёры: практика на предприятиях АО НГМК; дуальное обучение и трудоустройство выпускников с \"AREL KONFEKSIYON\".\n\nРежим работы: понедельник–суббота 08:00–17:00."
+    },
+    "reception": {
+      "uz": "Texnikum ish vaqti: Dushanba–Shanba 08:00–17:00. Savollar: +998 55 352 28 98",
+      "ru": "Режим работы техникума: понедельник–суббота 08:00–17:00. Вопросы: +998 55 352 28 98"
+    },
+    "channel": {
+      "uz": "📢 Rasmiy Telegram kanalimiz: yangiliklar va qabul e'lonlari shu yerda.\nhttps://t.me/zarafshon_KHM",
+      "ru": "📢 Наш официальный Telegram-канал: новости и объявления о приёме.\nhttps://t.me/zarafshon_KHM"
+    },
+    "channel_url": {"uz": "https://t.me/zarafshon_KHM"}
+  },
+
+  "contacts": [
+    {"label": {"uz": "☎️ Telefon", "ru": "☎️ Телефон"}, "value": "+998 55 352 28 98"},
+    {"label": {"uz": "✈️ Telegram", "ru": "✈️ Telegram"}, "value": "t.me/zarafshon_KHM", "url": "https://t.me/zarafshon_KHM"},
+    {"label": {"uz": "📸 Instagram", "ru": "📸 Instagram"}, "value": "zarafshon2sontexnikum", "url": "https://instagram.com/zarafshon2sontexnikum"},
+    {"label": {"uz": "▶️ YouTube", "ru": "▶️ YouTube"}, "value": "@Zarafshon2-sontexnikumi", "url": "https://youtube.com/@Zarafshon2-sontexnikumi"},
+    {"label": {"uz": "✉️ Email", "ru": "✉️ Email"}, "value": "zar2sontexnikum@umail.uz"},
+    {"label": {"uz": "🌐 Sayt", "ru": "🌐 Сайт"}, "value": "kasbedu.uz", "url": "https://kasbedu.uz/zarafshon-shahar-2-son-texnikumi/"},
+    {"label": {"uz": "📍 Manzil", "ru": "📍 Адрес"}, "value": "Zarafshon sh., \"Tinchlik\" MFY, Fidokorlar ko'chasi, 27-D uy", "url": "https://yandex.uz/maps/101459/zarafshan/?ll=64.217356%2C41.566990&mode=whatshere&whatshere%5Bpoint%5D=64.217299%2C41.566956&whatshere%5Bzoom%5D=16&z=19.27"},
+    {"label": {"uz": "🕘 Ish vaqti", "ru": "🕘 Режим работы"}, "value": "Du–Sha 08:00–17:00"}
+  ],
+
+  "admissions": [
+    {
+      "button": {"uz": "9-sinflar uchun", "ru": "Для 9-классов"},
+      "title": {"uz": "9-sinf bitiruvchilari uchun qabul (kunduzgi ta'lim)", "ru": "Приём выпускников 9-х классов (дневное обучение)"},
+      "dates": {"uz": "har yili 1-iyuldan boshlanadi", "ru": "ежегодно с 1 июля"},
+      "apply_url": "https://my.edu.uz",
+      "info": {
+        "uz": "Barcha yo'nalishlar davlat granti asosida (bepul). O'qish muddati — 2 yil.\nHujjatlar faqat elektron tarzda my.edu.uz sayti orqali qabul qilinadi.\n\nℹ️ Ro'yxat 2026-2027 o'quv yili e'loni bo'yicha; yangi e'lon chiqsa yangilanadi.",
+        "ru": "Все направления на основе государственного гранта (бесплатно). Срок обучения — 2 года.\nДокументы принимаются только в электронном виде через сайт my.edu.uz.\n\nℹ️ Список по объявлению на 2026-2027 учебный год; будет обновлён после нового объявления."
+      },
+      "directions": [
+        {"name": {"uz": "Elektromontyor", "ru": "Электромонтёр"}},
+        {"name": {"uz": "Metallga qayta ishlov berish", "ru": "Обработка металлов"}},
+        {"name": {"uz": "Sotuvchi, nazoratchi-kassir", "ru": "Продавец, контролёр-кассир"}},
+        {"name": {"uz": "Apparat va dasturiy ta'minot sozlovchisi", "ru": "Наладчик аппаратного и программного обеспечения"}},
+        {"name": {"uz": "Kompyuter tizimlarida dasturlash", "ru": "Программирование в компьютерных системах"}},
+        {"name": {"uz": "Kon ishchisi", "ru": "Горнорабочий"}},
+        {"name": {"uz": "Foydali qazilmalarni maydalash va saralash", "ru": "Дробление и сортировка полезных ископаемых"}},
+        {"name": {"uz": "Raqamli va smart maishiy texnika jihozlariga servis", "ru": "Сервис цифровой и смарт бытовой техники"}},
+        {"name": {"uz": "Mehmonxona menejeri", "ru": "Менеджер гостиницы"}}
+      ],
+      "direction_defaults": {"duration_years": 2, "form": {"uz": "kunduzgi", "ru": "дневное"}, "is_grant": true}
+    },
+    {
+      "button": {"uz": "11-sinflar uchun", "ru": "Для 11-классов"},
+      "title": {"uz": "11-sinf bitiruvchilari va o'rta maxsus ma'lumotlilar uchun qabul", "ru": "Приём выпускников 11-х классов и лиц со средним специальным образованием"},
+      "dates": {"uz": "2027/2028 muddatlari hali e'lon qilinmagan (2026-yilda qo'shimcha qabul 5–14-oktyabr bo'lgan)", "ru": "сроки на 2027/2028 ещё не объявлены (в 2026 году дополнительный приём был 5–14 октября)"},
+      "apply_url": "https://my.edu.uz",
+      "info": {
+        "uz": "Hujjatlar my.edu.uz orqali onlayn topshiriladi. O'qish davlat granti asosida.\n\n⚠️ Bu ro'yxat 2026-yil e'loni bo'yicha. 2027/2028 yo'nalishlari e'lon qilinganda yangilanadi.",
+        "ru": "Документы подаются онлайн через my.edu.uz. Обучение на основе государственного гранта.\n\n⚠️ Список по объявлению 2026 года. Будет обновлён после объявления направлений на 2027/2028."
+      },
+      "directions": [
+        {"name": {"uz": "Foydali qazilma konlarini ochiq usulda qazib olish", "ru": "Открытая разработка месторождений полезных ископаемых"}, "form": {"uz": "kunduzgi", "ru": "дневное"}, "seats": 30},
+        {"name": {"uz": "Dasturiy injiniring", "ru": "Программная инженерия"}, "form": {"uz": "kunduzgi", "ru": "дневное"}, "seats": 30},
+        {"name": {"uz": "Elektr stansiyalari, tarmoqlari va tizimlari", "ru": "Электрические станции, сети и системы"}, "form": {"uz": "kechki", "ru": "вечернее"}},
+        {"name": {"uz": "Foydali qazilmalarni boyitish", "ru": "Обогащение полезных ископаемых"}, "form": {"uz": "kechki", "ru": "вечернее"}},
+        {"name": {"uz": "Avtomobil transporti servis muhandisi", "ru": "Инженер сервиса автомобильного транспорта"}, "form": {"uz": "kechki", "ru": "вечернее"}}
+      ],
+      "direction_defaults": {"duration_years": 2, "is_grant": true}
+    },
+    {
+      "button": {"uz": "10-sinflar uchun", "ru": "Для 10-классов"},
+      "title": {"uz": "10-sinf o'quvchilarining o'qishini texnikumga ko'chirish", "ru": "Перевод учеников 10-х классов в техникум"},
+      "dates": {"uz": "har yili 28-dekabrdan 17-yanvargacha (shu kuni ham)", "ru": "ежегодно с 28 декабря по 17 января (включительно)"},
+      "apply_url": "https://my.gov.uz",
+      "info": {
+        "uz": "👥 Kimlar: umumta'lim maktablarining 10-sinfida o'qiyotgan o'quvchilar (o'quv yilining ikkinchi yarmidan).\n\n📝 Ariza topshirish bosqichlari:\n1. YIDXP (my.gov.uz) da ro'yxatdan o'ting yoki Davlat xizmatlari markaziga shaxsan murojaat qiling.\n2. Ariza (so'rovnoma)ni to'ldiring va hujjatlarni ilova qiling.\n3. Arizangiz vakolatli organ tomonidan ko'rib chiqiladi.\n4. Natija (xulosa) YIDXP orqali yuboriladi.\n\n📄 Kerakli hujjatlar:\n• Ariza (so'rovnoma)\n• Shaxsni tasdiqlovchi hujjat (ID-karta yoki tug'ilganlik haqida guvohnoma)\n• O'qiyotganligi haqida ma'lumot (ma'lumotnoma) — so'rovnomada ko'rsatiladi\n\nℹ️ Xizmat bepul. Arizalar YIDXP orqali dam olish va bayram kunlari ham, 24 soat qabul qilinadi. Ko'rib chiqish muddati — topshirish muddati tugagandan so'ng 10 kun.",
+        "ru": "👥 Кто: ученики 10-х классов общеобразовательных школ (со второго полугодия учебного года).\n\n📝 Этапы подачи заявки:\n1. Зарегистрируйтесь на ЕПИГУ (my.gov.uz) или лично обратитесь в Центр госуслуг.\n2. Заполните заявление (анкету) и приложите документы.\n3. Заявление рассматривается уполномоченным органом.\n4. Результат (заключение) направляется через ЕПИГУ.\n\n📄 Необходимые документы:\n• Заявление (анкета)\n• Документ, удостоверяющий личность (ID-карта или свидетельство о рождении)\n• Справка с места учёбы — указывается в анкете\n\nℹ️ Услуга бесплатная. Заявления через ЕПИГУ принимаются круглосуточно, включая выходные и праздники. Срок рассмотрения — 10 дней после окончания приёма заявлений."
+      },
+      "directions": [
+        {"name": {"uz": "Kompyuter tarmoqlari va IT servisi", "ru": "Компьютерные сети и IT-сервис"}, "description": {"uz": "Kompyuter tarmoqlarini o'rnatish, sozlash va ularga texnik xizmat ko'rsatish", "ru": "Установка, настройка и техническое обслуживание компьютерных сетей"}},
+        {"name": {"uz": "Elektromontyor", "ru": "Электромонтёр"}, "description": {"uz": "Elektr tarmoqlari va qurilmalarini montaj qilish, sozlash va texnik xizmat ko'rsatish", "ru": "Монтаж, наладка и обслуживание электросетей и оборудования"}},
+        {"name": {"uz": "Avtomobillar servisi", "ru": "Автосервис"}, "description": {"uz": "Avtomobillarni diagnostika qilish, ta'mirlash va texnik xizmat ko'rsatish", "ru": "Диагностика, ремонт и техническое обслуживание автомобилей"}},
+        {"name": {"uz": "Kon ishchisi", "ru": "Горнорабочий"}, "description": {"uz": "Kon ishlari jarayonida texnik operatsiyalarni bajarish, uskunalar bilan ishlash", "ru": "Выполнение технических операций в горных работах, работа с оборудованием"}},
+        {"name": {"uz": "Foydali qazilmalarni maydalash va saralash", "ru": "Дробление и сортировка полезных ископаемых"}, "description": {"uz": "Foydali qazilmalarni maydalash, saralash va qayta ishlash jarayonlarini tashkil etish", "ru": "Организация процессов дробления, сортировки и переработки полезных ископаемых"}}
+      ],
+      "direction_defaults": {"is_grant": true}
+    }
+  ],
+  "receptions": [
+    {"name": "Bozorov Sadriddin Nematovich", "position": {"uz": "Direktor", "ru": "Директор"}, "days": {"uz": "Seshanba–Juma", "ru": "Вторник–Пятница"}, "hours": "08:00–17:00"},
+    {"name": "Xatamova Gulnora Xamdullaevna", "position": {"uz": "Direktor (o'quv ishlari bo'yicha) o'rinbosari", "ru": "Заместитель директора по учебной работе"}, "days": {"uz": "Seshanba–Juma", "ru": "Вторник–Пятница"}, "hours": "08:00–17:00"},
+    {"name": "Ruziev Azizjon Sherboevich", "position": {"uz": "Direktor (yoshlar bilan ishlash bo'yicha) o'rinbosari", "ru": "Заместитель директора по работе с молодёжью"}, "days": {"uz": "Seshanba–Juma", "ru": "Вторник–Пятница"}, "hours": "08:00–17:00"},
+    {"name": "Barnoev G'ayrat Shakirovich", "position": {"uz": "Direktor (ishlab chiqarish bo'yicha) o'rinbosari", "ru": "Заместитель директора по производству"}, "days": {"uz": "Seshanba–Juma", "ru": "Вторник–Пятница"}, "hours": "08:00–17:00"}
+  ]
+}

@@ -1,15 +1,17 @@
-"""TOOLLAR — agentning "qo'llari".
+"""TOOLS — the agent's "hands".
 
-Model o'zi hech narsa qila olmaydi: u faqat matn yozadi. Tool — bu biz yozgan
-oddiy Python funksiya. Biz modelga har bir toolning NOMI, TAVSIFI va qabul
-qiladigan PARAMETRLARI (JSON Schema) ni beramiz. Model kerak deb topsa,
-"shu toolni shu parametrlar bilan chaqir" deb so'raydi (tool_use bloki),
-biz funksiyani ishga tushiramiz va natijani qaytaramiz (tool_result bloki).
+The model cannot do anything by itself: it only writes text. A tool is an ordinary
+Python function we wrote. We give the model each tool's NAME, DESCRIPTION and the
+PARAMETERS it accepts (JSON Schema). When the model decides it needs one, it asks
+"call this tool with these arguments" (a function call); we run the function and
+send back the result (a function response).
 
-Yangi tool qo'shish uchun: funksiya yozing, TOOLS ro'yxatiga sxemasini
-qo'shing va HANDLERS lug'atiga ro'yxatdan o'tkazing.
+To add a tool: write the function, add its schema to TOOLS and register it in
+the HANDLERS dict.
 
-search_knowledge — texnikum ma'lumotlari data/knowledge.md faylidan qidiriladi.
+search_knowledge — searches the college information in data/knowledge.md.
+
+Tool descriptions and results are model-facing text and are kept in Uzbek on purpose.
 """
 import inspect
 import logging
@@ -19,13 +21,14 @@ from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import rag
+from .database import db
 
 log = logging.getLogger(__name__)
 
 KNOWLEDGE_PATH = Path(__file__).resolve().parent.parent / "data" / "knowledge.md"
 
 
-# ---------- 1) Toollarning o'zi (oddiy Python funksiyalar) ----------
+# ---------- 1) The tools themselves (plain Python functions) ----------
 
 def get_current_time(timezone: str) -> str:
     try:
@@ -36,14 +39,14 @@ def get_current_time(timezone: str) -> str:
 
 
 def _load_sections() -> list[tuple[str, str]]:
-    """knowledge.md ni "## Sarlavha" bo'yicha bo'laklarga ajratadi.
-    Fayl HAR SAFAR qaytadan o'qiladi: uni tahrirlasangiz, botni qayta
-    ishga tushirmasdan yangi ma'lumot ishlaydi."""
+    """Splits knowledge.md into sections by "## Heading".
+    The file is re-read EVERY time: edit it and the new data works without
+    restarting the bot."""
     text = KNOWLEDGE_PATH.read_text(encoding="utf-8")
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)  # izohlarni (yo'riqnomani) olib tashlaymiz
-    # [kvadrat qavs] — to'ldirilmagan namuna. Modelga umuman ko'rsatmaymiz: promptdagi
-    # "buni ma'lumot deb hisoblama" qoidasiga qaraganda kod bilan olib tashlash ishonchliroq
-    # (eval'lar modelning namunani haqiqat deb aytib yuborganini ko'rsatdi).
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)  # strip HTML comments (the editing guide)
+    # [square brackets] mark an unfilled placeholder. We never show it to the model: removing
+    # it in code is more reliable than a "don't treat this as data" rule in the prompt
+    # (the evals showed the model stating placeholders as facts).
     text = re.sub(r"\[[^\]\n]*\]", "(ma'lumot kiritilmagan)", text)
     sections, title, lines = [], None, []
     for line in text.splitlines():
@@ -59,52 +62,52 @@ def _load_sections() -> list[tuple[str, str]]:
 
 
 def _stems(text: str) -> set[str]:
-    """O'zbek tilida qo'shimchalar ko'p: "yo'nalishlarimiz", "yo'nalishga"...
-    Shuning uchun so'zning faqat boshini (5 harf) solishtiramiz (oddiy "stemming").
-    Boshqa so'zlar bilan berilgan savollarni embedding qidiruvi topadi (app/rag.py)."""
+    """Uzbek has many suffixes: "yo'nalishlarimiz", "yo'nalishga"...
+    So we compare only the start of each word (5 letters), a simple "stemming".
+    Questions phrased in other words are found by embedding search (app/rag.py)."""
     words = re.findall(r"[\w'ʻʼ`]+", text.lower())
     return {w[:5] for w in words if len(w) > 2}
 
 
 def keyword_rank(query: str, sections: list[tuple[str, str]]) -> list[int]:
-    """Kalit so'z bo'yicha: faqat mos so'zi bor bo'limlar, eng moslari birinchi."""
+    """Keyword ranking: only sections sharing a word, best matches first."""
     query_stems = _stems(query)
     scores = []
     for title, body in sections:
         title_stems, body_stems = _stems(title), _stems(body)
-        # Sarlavhadagi moslik muhimroq, shuning uchun 3 ball.
+        # A match in the heading matters more, so it scores 3.
         scores.append(sum(3 if s in title_stems else 1 if s in body_stems else 0 for s in query_stems))
     return sorted((i for i, sc in enumerate(scores) if sc), key=lambda i: scores[i], reverse=True)
 
 
 async def search_knowledge(query: str) -> str:
-    sections = _load_sections()
+    sections = _load_sections() + db.knowledge_sections()  # plus the admission data from the menu DB
     if not sections:
         return "Bilim bazasi hali to'ldirilmagan."
     try:
         semantic = await rag.semantic_rank(query, [f"{t}\n{b}" for t, b in sections])
-    except Exception:  # embedding API ishlamasa, kalit so'z qidiruvi yetarli
-        log.exception("Embedding qidiruvi ishlamadi")
+    except Exception:  # if the embedding API fails, keyword search is enough
+        log.exception("Embedding search failed")
         semantic = []
     best = rag.rrf(keyword_rank(query, sections), semantic)[:3]
     if not best:
         titles = ", ".join(t for t, _ in sections)
         return f"Mos bo'lim topilmadi. Mavjud bo'limlar: {titles}. Boshqa so'z bilan qidirib ko'ring."
     found = "\n\n".join(f"## {sections[i][0]}\n{sections[i][1]}" for i in best)
-    # Baza o'zbekcha; eval'lar ruscha savolga o'zbekcha javob qaytganini ko'rsatdi.
-    # Eslatmani natijaning oxiriga qo'yamiz: model eng so'nggi o'qigan matnga ko'proq e'tibor beradi.
+    # The knowledge base is Uzbek; the evals showed Uzbek answers to Russian questions.
+    # The reminder goes at the end of the result: the model pays more attention to what it read last.
     return found + "\n\n(Javobni foydalanuvchi yozgan tilda yozing, kerak bo'lsa tarjima qiling.)"
 
 
 def escalate_to_human(summary: str) -> str:
-    """Tool o'zi hech narsa yubormaydi: hub tarixdagi shu chaqiruvni ko'rib,
-    adminga xabar beradi (agent platformalarni bilmasligi kerak)."""
+    """The tool itself sends nothing: the hub sees this call in the history and
+    notifies the admin (the agent must not know about platforms)."""
     return ("Admin xabardor qilindi. Foydalanuvchiga mas'ul xodim tez orada "
             "javob berishini ayting.")
 
 
-# ---------- 2) Modelga beriladigan tavsiflar (JSON Schema) ----------
-# Tavsif (description) juda muhim: model toolni QACHON ishlatishni shundan biladi.
+# ---------- 2) Descriptions given to the model (JSON Schema) ----------
+# The description matters a lot: it is how the model knows WHEN to use the tool.
 
 TOOLS = [
     {
@@ -170,15 +173,15 @@ HANDLERS = {
 
 
 async def run_tool(name: str, tool_input: dict) -> tuple[str, bool]:
-    """Toolni ishga tushiradi. (natija_matni, xatomi) qaytaradi.
-    Xato bo'lsa ham modelga xabar beramiz — u xatodan o'rganib qayta urinishi mumkin."""
+    """Runs a tool. Returns (result_text, is_error).
+    Errors are reported to the model too — it can learn from them and retry."""
     handler = HANDLERS.get(name)
     if handler is None:
         return f"Bunday tool yo'q: {name}", True
     try:
         result = handler(**tool_input)
-        if inspect.isawaitable(result):  # tarmoqqa murojaat qiladigan toollar async bo'ladi
+        if inspect.isawaitable(result):  # tools that call the network are async
             result = await result
         return result, False
-    except Exception as exc:  # noqa: BLE001 — xatoni modelga matn sifatida qaytaramiz
+    except Exception as exc:  # noqa: BLE001 — return the error to the model as text
         return f"Xato: {exc}", True

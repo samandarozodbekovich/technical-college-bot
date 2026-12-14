@@ -1,5 +1,6 @@
-"""Telegram adapteri (aiogram 3). Agent haqida hech narsa bilmaydi: xabarni
-`Incoming` ga aylantirib hub'ga beradi va hub qaytargan javobni yuboradi."""
+"""Telegram adapter (aiogram 3). Knows nothing about the agent: turns a message
+into an `Incoming`, hands it to the hub and sends back the hub's reply.
+Messages to the admin chat and to users stay in Uzbek (user-facing)."""
 import logging
 import re
 
@@ -7,16 +8,19 @@ from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ChatAction
 from aiogram.exceptions import TelegramNetworkError
-from aiogram.filters import Command, CommandStart
-from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.filters import Command
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, Update
 
-from .. import memory
-from ..config import Settings
-from ..hub import Hub, Incoming
+from ... import memory
+from ...config import Settings
+from ...database import db
+from ...hub import Hub, Incoming
+from .fsm import StoreStorage
+from .menu import feedback_kb, menu_router
 
 log = logging.getLogger(__name__)
 TG_LIMIT = 4096
-DRAFT_TAG = re.compile(r"#d([0-9a-f]{10})")  # loyiha xabaridagi id: #d1a2b3c4d5e
+DRAFT_TAG = re.compile(r"#d([0-9a-f]{10})")  # draft id inside the admin message: #d1a2b3c4d5e
 
 
 class Telegram:
@@ -28,15 +32,20 @@ class Telegram:
         self.bot = Bot(token=settings.telegram_token, session=session)
 
     async def send(self, msg: Incoming, text: str) -> None:
-        for i in range(0, len(text), TG_LIMIT):
-            await self.bot.send_message(int(msg.reply_to), text[i : i + TG_LIMIT])
+        buttons = None
+        if msg.kind == "appeal":  # AI answer to an appeal: store it and add the rating buttons
+            appeal = db.update_appeal(int(msg.ref), ai_answer=text)
+            buttons = feedback_kb(int(msg.ref), db.get_user(appeal.user_id).lang or "uz")
+        chunks = [text[i : i + TG_LIMIT] for i in range(0, len(text), TG_LIMIT)]
+        for n, chunk in enumerate(chunks, 1):
+            await self.bot.send_message(int(msg.reply_to), chunk, reply_markup=buttons if n == len(chunks) else None)
 
-    # ---------- Inson tasdig'i (admin chat) ----------
+    # ---------- Human approval (admin chat) ----------
 
     async def ask_admin(self, draft_id: str, msg: Incoming, text: str, escalation: str | None = None) -> None:
-        """Adminga ikki xil xabar: javob loyihasi (tasdiq uchun) yoki "odam kerak" (escalation)."""
+        """Two kinds of admin message: a reply draft (for approval) or "human needed" (escalation)."""
         if escalation is not None:
-            # Agent foydalanuvchiga "xodim javob beradi" degan; admin reply qilib o'zi yozadi.
+            # The agent told the user "a staff member will answer"; the admin writes by replying.
             buttons = None
             body = (f"#d{draft_id} · 🙋 ODAM KERAK · {msg.platform} {msg.kind}\n\n"
                     f"Xulosa: {escalation[:500]}\n\nOxirgi xabar:\n{msg.text[:1200]}\n\n"
@@ -61,7 +70,7 @@ class Telegram:
             action, draft_id = cb.data.split(":", 1)
             status = await hub.decide(draft_id, approve=(action == "ok"))
             await cb.answer(status)
-            await cb.message.edit_text(f"{cb.message.text}\n\n— {status}")  # tugmalar olib tashlanadi
+            await cb.message.edit_text(f"{cb.message.text}\n\n— {status}")  # removes the buttons
 
         @router.message(is_admin_chat, F.text, F.reply_to_message.text.regexp(DRAFT_TAG.pattern))
         async def on_edit(message: Message) -> None:
@@ -70,15 +79,11 @@ class Telegram:
 
         return router
 
-    # ---------- Oddiy foydalanuvchilar ----------
+    # ---------- Regular users ----------
 
     def _router(self, hub: Hub) -> Router:
         router = Router()
         allowed_ids = self.settings.allowed_user_ids
-
-        @router.message(CommandStart())
-        async def on_start(message: Message) -> None:
-            await message.answer("Assalomu alaykum! Savolingizni yozing. Suhbatni tozalash: /reset")
 
         @router.message(Command("reset"))
         async def on_reset(message: Message) -> None:
@@ -96,22 +101,34 @@ class Telegram:
 
         return router
 
+    def dispatcher(self, hub: Hub) -> Dispatcher:
+        # FSM state lives in the memory store: it survives restarts and serverless instances.
+        dp = Dispatcher(storage=StoreStorage(hub.store))
+        if self.settings.admin_chat_id:
+            dp.include_router(self._admin_router(hub))  # first, so admin replies never reach the agent
+        # Menu buttons answer from the database; only unmatched text goes to the AI (_router).
+        dp.include_router(menu_router(self, hub))
+        dp.include_router(self._router(hub))
+        return dp
+
+    async def feed_webhook(self, dp: Dispatcher, data: dict) -> None:
+        """Webhook mode (webhook.py): Telegram POSTs one update, we handle it right away."""
+        await dp.feed_update(self.bot, Update.model_validate(data, context={"bot": self.bot}))
+
     async def run(self, hub: Hub) -> None:
+        """Polling mode (python main.py): asks Telegram for new updates in a loop."""
         try:
-            # Boshida bir marta ulanishni tekshiramiz: ulanib bo'lmasa, uzun traceback
-            # o'rniga tushunarli xabar chiqaramiz.
+            # Check the connection once at startup: if it fails, print a clear message
+            # instead of a long traceback.
             try:
                 me = await self.bot.get_me()
             except TelegramNetworkError:
-                log.error("api.telegram.org ga ulanib bo'lmadi. Internetni, VPN/proxy'ni "
-                          "tekshiring yoki .env ga TELEGRAM_PROXY qo'shing.")
+                log.error("Could not connect to api.telegram.org. Check the internet and VPN/proxy, "
+                          "or add TELEGRAM_PROXY to .env.")
                 raise SystemExit(1)
-            log.info("Telegram'ga ulandi: @%s", me.username)
-            dp = Dispatcher()
-            if self.settings.admin_chat_id:
-                dp.include_router(self._admin_router(hub))  # birinchi: admin reply'lari agentga ketmasin
-            dp.include_router(self._router(hub))
-            # handle_signals=False: Ctrl+C ni asyncio o'zi ushlaydi va BARCHA platformalarni to'xtatadi.
+            log.info("Connected to Telegram: @%s", me.username)
+            dp = self.dispatcher(hub)
+            # handle_signals=False: asyncio handles Ctrl+C itself and stops ALL platforms.
             await dp.start_polling(self.bot, handle_signals=False)
         finally:
             await self.bot.session.close()

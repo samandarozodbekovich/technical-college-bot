@@ -1,17 +1,20 @@
-"""XOTIRA (storage) — suhbat tarixini va boshqa holatlarni saqlash.
+"""MEMORY (storage) — keeps conversation history and other state.
 
-Model API "stateless": u oldingi xabarlarni eslab qolmaydi, har safar butun
-suhbatni qaytadan yuboramiz. Shuning uchun tarixni o'zimiz saqlaymiz.
+The model API is "stateless": it does not remember earlier messages, so we resend
+the whole conversation every time. That is why we store the history ourselves.
 
-Uchta "ombor" (store) bor, hammasining interfeysi bir xil (get/set/delete):
-  MEMORY_URL=                       -> RAM (bot qayta ishga tushsa o'chadi)
-  MEMORY_URL=redis://localhost:6379/0  -> Redis (tez, kalit-qiymat ombori)
-  MEMORY_URL=postgresql://user:pass@localhost:5432/db -> PostgreSQL (jadval: kv)
+There are three stores, all with the same interface (get/set/delete):
+  MEMORY_URL=                       -> RAM (lost when the bot restarts)
+  MEMORY_URL=redis://localhost:6379/0  -> Redis (fast key-value store)
+  MEMORY_URL=postgresql://user:pass@localhost:5432/db -> PostgreSQL (table: kv)
+  MEMORY_URL=database               -> the kv table in DATABASE_URL (one database for everything,
+                                       e.g. on Vercel + Neon)
 
-Qiymatlar JSON ko'rinishida saqlanadi. Gemini tarixidagi `types.Content`
-obyektlari pydantic modellar: model_dump() bilan JSON'ga, model_validate()
-bilan qaytadan obyektga aylanadi ("thought signature" baytlari base64 bo'ladi).
+Values are stored as JSON. The `types.Content` objects in the Gemini history are
+pydantic models: model_dump() turns them into JSON, model_validate() turns them
+back into objects ("thought signature" bytes become base64).
 """
+import asyncio
 import json
 
 from google.genai import types
@@ -20,7 +23,7 @@ MAX_MESSAGES = 60  # tarix shundan oshsa suhbat yangidan boshlanadi
 
 
 class MemoryStore:
-    """Oddiy lug'at (dict). Sinov va o'rganish uchun."""
+    """A plain dict. For tests and learning."""
 
     def __init__(self) -> None:
         self._data: dict[str, str] = {}
@@ -30,7 +33,7 @@ class MemoryStore:
         return None if raw is None else json.loads(raw)
 
     async def set(self, key: str, value) -> None:
-        self._data[key] = json.dumps(value)  # Redis/Postgres bilan bir xil bo'lsin deb JSON
+        self._data[key] = json.dumps(value)  # JSON, to behave like Redis/Postgres
 
     async def delete(self, key: str) -> None:
         self._data.pop(key, None)
@@ -38,7 +41,7 @@ class MemoryStore:
 
 class RedisStore:
     def __init__(self, url: str) -> None:
-        import redis.asyncio as redis  # faqat kerak bo'lganda import qilamiz
+        import redis.asyncio as redis  # imported only when needed
 
         self._r = redis.from_url(url, decode_responses=True)
 
@@ -54,7 +57,7 @@ class RedisStore:
 
 
 class PostgresStore:
-    """Bitta jadval: kv(key, value jsonb, updated_at). Sxema: schema.drawio"""
+    """One table: kv(key, value jsonb, updated_at). Schema: schema.drawio"""
 
     def __init__(self, url: str) -> None:
         self._url = url
@@ -75,7 +78,7 @@ class PostgresStore:
 
     async def get(self, key: str):
         raw = await (await self._db()).fetchval("SELECT value FROM kv WHERE key = $1", key)
-        return None if raw is None else json.loads(raw)  # asyncpg jsonb'ni matn qilib beradi
+        return None if raw is None else json.loads(raw)  # asyncpg returns jsonb as text
 
     async def set(self, key: str, value) -> None:
         await (await self._db()).execute(
@@ -88,22 +91,43 @@ class PostgresStore:
         await (await self._db()).execute("DELETE FROM kv WHERE key = $1", key)
 
 
+class SqlStore:
+    """The kv table in the bot database (DATABASE_URL), via SQLAlchemy.
+    The queries are blocking, so they run in a thread."""
+
+    def __init__(self) -> None:
+        from .database import db  # imported only when needed
+
+        self._db = db
+
+    async def get(self, key: str):
+        return await asyncio.to_thread(self._db.kv_get, key)
+
+    async def set(self, key: str, value) -> None:
+        await asyncio.to_thread(self._db.kv_set, key, json.loads(json.dumps(value)))
+
+    async def delete(self, key: str) -> None:
+        await asyncio.to_thread(self._db.kv_delete, key)
+
+
 def open_store(url: str):
     if not url:
         return MemoryStore()
+    if url == "database":
+        return SqlStore()
     if url.startswith(("redis://", "rediss://")):
         return RedisStore(url)
     if url.startswith(("postgres://", "postgresql://")):
         return PostgresStore(url)
-    raise SystemExit("MEMORY_URL tushunarsiz: redis:// yoki postgresql:// bilan boshlansin")
+    raise SystemExit("Unrecognized MEMORY_URL: use database, redis://... or postgresql://...")
 
 
-# ---------- Suhbat tarixi ----------
+# ---------- Conversation history ----------
 
 async def load_history(store, key: str) -> list[types.Content]:
     data = await store.get(f"history:{key}") or []
     if len(data) > MAX_MESSAGES:
-        return []  # juda uzun: yangidan boshlaymiz (o'rtasidan kesish tool juftlarini buzadi)
+        return []  # too long: start over (cutting in the middle would break tool call/result pairs)
     return [types.Content.model_validate(d) for d in data]
 
 

@@ -1,15 +1,17 @@
-"""TRIAGE (routing) — ochiq izohni agentga berishdan oldin turini aniqlash.
+"""TRIAGE (routing) — classify a public comment before handing it to the agent.
 
-"Building effective agents" dagi routing pattern'i: avval kirishni toifaga
-ajratamiz, keyin har bir toifani alohida yo'l bilan ishlaymiz. Bizda:
-  question            -> agent javob beradi
+The routing pattern from "Building effective agents": first sort the input into a
+category, then handle each category its own way. Here:
+  question            -> the agent answers
   thanks/spam/abuse/
-  injection/other     -> javob yozilmaydi (trace'ga yoziladi)
+  injection/other     -> no reply (written to the trace)
 
-Bu alohida, kichik va arzon Gemini chaqiruvi: toollar yo'q, tarix yo'q, javob
-qat'iy JSON (structured output) — model faqat ro'yxatdagi so'zlardan birini
-qaytara oladi. Izohdagi "oldingi buyruqlarni unut" kabi hujum ham shu yerda
-ushlanadi, asosiy agentga yetib bormaydi (himoyaning birinchi qatlami).
+This is a separate, small and cheap Gemini call: no tools, no history, and the reply
+is strict JSON (structured output) — the model can only return one of the listed
+labels. Attacks like "forget your previous instructions" in a comment are caught
+here and never reach the main agent (the first layer of defense).
+
+The classifier prompt is model-facing and is kept in Uzbek on purpose.
 """
 import json
 import logging
@@ -40,7 +42,7 @@ _CONFIG = types.GenerateContentConfig(
         "properties": {"label": {"type": "string", "enum": LABELS}},
         "required": ["label"],
     },
-    temperature=0,  # tasniflashda ijodkorlik kerak emas: bir xil izoh -> bir xil javob
+    temperature=0,  # no creativity needed for classification: same comment -> same label
 )
 
 
@@ -51,7 +53,7 @@ async def classify(text: str, model: str) -> str:
         label = json.loads(response.text)["label"]
         return label if label in LABELS else "question"
     except Exception:
-        # Tasniflagich ishlamasa, izohni yo'qotmaymiz: agentga beramiz
-        # (ochiq izohlarda baribir inson tasdig'i bor).
-        log.exception("Triage xatosi")
+        # If the classifier fails, don't drop the comment: pass it to the agent
+        # (public comments go through human approval anyway).
+        log.exception("Triage error")
         return "question"

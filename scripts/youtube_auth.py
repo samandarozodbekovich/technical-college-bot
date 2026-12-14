@@ -1,11 +1,11 @@
-"""YouTube kanaliga bir martalik ruxsat olish: python scripts/youtube_auth.py
+"""One-time authorization for the YouTube channel: python scripts/youtube_auth.py
 
-1. Google Cloud Console'da OAuth client (turi: Desktop app) yarating va JSON
-   faylini loyiha papkasiga client_secret.json nomi bilan saqlang (README).
-2. Shu skriptni ishga tushiring: brauzer ochiladi, KANAL EGASI akkaunti bilan kiring
-   va ruxsat bering.
-3. Skript client id, secret va refresh token'ni to'g'ridan-to'g'ri .env ga yozadi
-   (ekranga chiqarmaydi). Shundan keyin client_secret.json ni o'chirsangiz bo'ladi.
+1. In Google Cloud Console create an OAuth client (type: Desktop app) and save the
+   JSON file in the project folder as client_secret.json (see README).
+2. Run this script: a browser opens; sign in with the CHANNEL OWNER's account
+   and grant access.
+3. The script writes the client id, secret and refresh token straight into .env
+   (never prints them). After that you can delete client_secret.json.
 """
 import json
 from pathlib import Path
@@ -14,18 +14,18 @@ from dotenv import set_key
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 ROOT = Path(__file__).resolve().parent.parent
-SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]  # izoh o'qish va yozish
+SCOPES = ["https://www.googleapis.com/auth/youtube.force-ssl"]  # read and write comments
 
 secret_file = ROOT / "client_secret.json"
 if not secret_file.exists():
-    raise SystemExit(f"{secret_file} topilmadi. README'dagi YouTube bo'limini o'qing.")
+    raise SystemExit(f"{secret_file} not found. See the YouTube section of the README.")
 
 flow = InstalledAppFlow.from_client_secrets_file(str(secret_file), SCOPES)
-creds = flow.run_local_server(port=0, prompt="consent")  # prompt=consent -> refresh token aniq beriladi
+creds = flow.run_local_server(port=0, prompt="consent")  # prompt=consent -> a refresh token is always returned
 client = json.loads(secret_file.read_text())["installed"]
 
 env = str(ROOT / ".env")
 set_key(env, "YOUTUBE_CLIENT_ID", client["client_id"])
 set_key(env, "YOUTUBE_CLIENT_SECRET", client["client_secret"])
 set_key(env, "YOUTUBE_REFRESH_TOKEN", creds.refresh_token)
-print("Tayyor: YouTube kalitlari .env ga yozildi. Endi: python main.py")
+print("Done: the YouTube keys were written to .env. Next: python main.py")

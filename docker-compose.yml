@@ -1,19 +1,21 @@
-# Ishga tushirish: docker compose up -d --build     Loglar: docker compose logs -f bot
+# Start: docker compose up -d --build     Logs: docker compose logs -f bot
 services:
   bot:
     build: .
-    env_file: .env            # kalitlar konteynerga shu fayldan beriladi (obrazga yozilmaydi)
+    env_file: .env            # secrets come from this file (never baked into the image)
     environment:
-      MEMORY_URL: redis://redis:6379/0   # .env dagidan ustun: konteyner ichidagi Redis
+      MEMORY_URL: redis://redis:6379/0   # overrides .env: the Redis inside compose
+      ADMIN_HOST: 0.0.0.0                # the admin panel must listen inside the container
     volumes:
-      - ./data:/app/data      # knowledge.md ni tahrirlasangiz, qayta build shart emas
+      - ./data:/app/data      # bot.db and knowledge.md live on the host: edits need no rebuild
     ports:
-      - "8000:8000"           # Meta webhook (Facebook/Instagram yoqilgan bo'lsa)
+      - "8000:8000"           # Meta webhook (if Facebook/Instagram is enabled)
+      - "127.0.0.1:8001:8001" # admin panel: host-only; on a server open it via `ssh -L 8001:localhost:8001`
     depends_on: [redis]
-    restart: unless-stopped   # xato bilan to'xtasa yoki server qayta yuklansa, o'zi qayta turadi
+    restart: unless-stopped   # restarts after a crash or a server reboot
   redis:
     image: redis:7-alpine
-    command: redis-server --appendonly yes   # ma'lumot diskka ham yoziladi
+    command: redis-server --appendonly yes   # also persist data to disk
     volumes:
       - redis-data:/data
     restart: unless-stopped

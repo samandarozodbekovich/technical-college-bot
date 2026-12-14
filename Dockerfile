@@ -1,12 +1,13 @@
-# Bot uchun konteyner: python:3.12-slim — kichik rasmiy Python obrazi
+# Bot container: python:3.12-slim — a small official Python image
 FROM python:3.12-slim
 WORKDIR /app
-# Avval faqat requirements: kod o'zgarsa ham kutubxonalar qatlami keshdan olinadi (tez build)
+# Copy requirements first: when only the code changes, the dependency layer comes from cache (fast builds)
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY data ./data
-COPY main.py .
+COPY scripts ./scripts
+COPY main.py admin.py ./
 ENV PYTHONUNBUFFERED=1
 EXPOSE 8000
 CMD ["python", "main.py"]

@@ -1,5 +1,6 @@
-"""Hub va xotira testlari. Gemini'ga so'rov yubormaydi (run_agent soxta).
-Redis/Postgres testi faqat TEST_REDIS_URL / TEST_POSTGRES_URL berilsa ishlaydi."""
+"""Hub and memory tests. No Gemini requests (run_agent is faked).
+The Redis/Postgres tests run only when TEST_REDIS_URL / TEST_POSTGRES_URL are set.
+Test messages are in Uzbek, like the bot's real users."""
 import asyncio
 import json
 import os
@@ -23,7 +24,7 @@ class FakePlatform:
 
 
 async def fake_agent(history, text, model):
-    # Haqiqiy agent kabi tarixga yozadi; ichida baytli "thought signature" ham bor.
+    # Writes to the history like the real agent, including a bytes "thought signature".
     history.append(types.Content(role="user", parts=[types.Part.from_text(text=text)]))
     history.append(types.Content(role="model", parts=[types.Part(text=f"javob: {text}", thought_signature=b"\x00\xff")]))
     return f"javob: {text}"
@@ -53,7 +54,7 @@ def test_history_survives_store(store, monkeypatch):
     sent, history = asyncio.run(scenario())
     assert sent == [("1", "javob: salom"), ("1", "javob: qalaysiz")]
     assert len(history) == 4
-    assert history[1].parts[0].thought_signature == b"\x00\xff"  # baytlar buzilmadi
+    assert history[1].parts[0].thought_signature == b"\x00\xff"  # the bytes survived
 
 
 def test_approval_flow(monkeypatch):
@@ -70,9 +71,9 @@ def test_approval_flow(monkeypatch):
 
         await hub.handle(platform, Incoming("fake", "c1", "narxi?", "c1", "comment"))
         await hub.handle(platform, Incoming("fake", "c2", "manzil?", "c2", "comment"))
-        assert platform.sent == []  # admin tasdiqlamaguncha hech narsa ketmaydi
+        assert platform.sent == []  # nothing is sent until the admin approves
         assert await hub.decide(asked[0], approve=True) == "Yuborildi."
-        assert (await hub.decide(asked[0], approve=True)).startswith("Bu loyiha topilmadi")  # ikkinchi marta yo'q
+        assert (await hub.decide(asked[0], approve=True)).startswith("Bu loyiha topilmadi")  # gone the second time
         await hub.decide(asked[1], approve=True, text="Tahrirlangan javob")
         return platform.sent
 
@@ -98,13 +99,13 @@ def test_escalation_and_traces(monkeypatch, tmp_traces):
         hub.ask_admin = ask_admin
         await hub.handle(platform, Incoming("fake", "u1", "Operator kerak!", "u1"))
         draft_id = asked[0][0]
-        assert (await hub.decide(draft_id, approve=True)).startswith("Javob matni yo'q")  # tugma emas, reply kerak
+        assert (await hub.decide(draft_id, approve=True)).startswith("Javob matni yo'q")  # needs a reply, not a button
         assert await hub.decide(draft_id, approve=True, text="Salom, men adminman") == "Yuborildi (tahrirlangan matn)."
         return platform.sent, asked
 
     sent, asked = asyncio.run(scenario())
     assert asked[0][1] == "Shikoyat: hujjat qabul qilinmadi"
-    assert sent == [("u1", "Xodim javob beradi."), ("u1", "Salom, men adminman")]  # agent javobi darhol ketadi
+    assert sent == [("u1", "Xodim javob beradi."), ("u1", "Salom, men adminman")]  # the agent's reply is sent right away
     rows = [json.loads(line) for line in tmp_traces.read_text(encoding="utf-8").splitlines()]
     assert [r["event"] for r in rows] == ["answer", "decision"]
     assert rows[0]["tools"][0]["name"] == "escalate_to_human"
@@ -135,7 +136,7 @@ def test_triage_skips_non_questions(monkeypatch):
         hub, platform = Hub(memory.MemoryStore(), "m"), FakePlatform()
         await hub.handle(platform, Incoming("fake", "c1", "Tez pul ishlang!", "c1", "comment"))
         await hub.handle(platform, Incoming("fake", "c2", "Qabul qachon?", "c2", "comment"))
-        await hub.handle(platform, Incoming("fake", "d1", "pul haqida savol", "d1"))  # DM tasniflanmaydi
+        await hub.handle(platform, Incoming("fake", "d1", "pul haqida savol", "d1"))  # DMs are not classified
         return platform.sent
 
     assert [r for r, _ in asyncio.run(scenario())] == ["c2", "d1"]
@@ -158,4 +159,4 @@ def test_admin_text_goes_into_history(monkeypatch):
         history = await memory.load_history(store, "fake:c1")
         return history[-1].parts[0].text
 
-    assert asyncio.run(scenario()) == "Narx: 5 mln so'm"  # agent endi aslida yuborilgan matnni "eslaydi"
+    assert asyncio.run(scenario()) == "Narx: 5 mln so'm"  # the agent now "remembers" the text that was actually sent

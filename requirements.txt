@@ -1,12 +1,16 @@
 google-genai>=3.7,<4
 aiogram>=3.34,<4
-aiohttp-socks>=0.10  # aiogram'da socks5 proxy uchun
+aiohttp-socks>=0.10  # socks5 proxy support for aiogram
 python-dotenv>=1.2
-tzdata>=2025.2  # Windows'da Asia/Tashkent kabi vaqt mintaqalari uchun
-redis>=8.2  # MEMORY_URL=redis://... bo'lsa
-asyncpg>=0.32  # MEMORY_URL=postgresql://... bo'lsa
-pytest>=9.2  # testlar: python -m pytest
-google-auth-oauthlib>=1.5  # faqat scripts/youtube_auth.py uchun
-fastapi>=0.165  # Meta webhook serveri
+sqlalchemy>=2.0  # menu data and users database (app/database)
+sqladmin>=0.33  # browser admin panel (admin.py)
+itsdangerous>=2.2  # admin panel login session
+tzdata>=2025.2  # time zones like Asia/Tashkent on Windows
+redis>=8.2  # when MEMORY_URL=redis://...
+asyncpg>=0.32  # when MEMORY_URL=postgresql://...
+pytest>=9.2  # tests: python -m pytest
+google-auth-oauthlib>=1.5  # only for scripts/youtube_auth.py
+fastapi>=0.165  # Meta webhook server
 uvicorn>=0.56
-httpx>=0.28  # testlar: FastAPI TestClient
+httpx>=0.28  # tests: FastAPI TestClient
+psycopg[binary]>=3.2  # when DATABASE_URL=postgresql://... (e.g. Neon on Vercel)

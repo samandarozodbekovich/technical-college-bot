@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "index.py": {
+      "excludeFiles": "{tests/**,evals/**,docs/**,scripts/**,venv/**,.venv/**,*.drawio}"
+    }
+  },
+  "crons": [
+    { "path": "/cron/youtube", "schedule": "0 6 * * *" }
+  ]
+}
