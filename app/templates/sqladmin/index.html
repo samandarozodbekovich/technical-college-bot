@@ -1,0 +1,28 @@
+{#- Admin home page: the main numbers at a glance (stats() = db.dashboard_stats, set in admin.py). -#}
+{% extends "sqladmin/layout.html" %}
+{% block content_header %}
+<div class="row align-items-center"><div class="col">
+  <h2 class="page-title">Bosh sahifa</h2><div class="page-pretitle">Texnikum bot</div>
+</div></div>
+{% endblock %}
+{% block content %}
+{% set s = stats() %}
+{% set cards = [
+  ("Javob kutilmoqda", s.open, "fa-solid fa-hourglass-half", "#e5484d", "appeal"),
+  ("Bugungi murojaatlar", s.today, "fa-solid fa-envelope", "#5b5bf0", "appeal"),
+  ("Qoniqarli AI javoblar", s.satisfied ~ "%", "fa-solid fa-thumbs-up", "#2b9a66", "appeal"),
+  ("Jami murojaatlar", s.appeals, "fa-solid fa-inbox", "#d38a0a", "appeal"),
+  ("Foydalanuvchilar", s.users, "fa-solid fa-users", "#0ea5e9", "user"),
+  ("Faol mas'ul xodimlar", s.staff, "fa-solid fa-user-check", "#8b5cf6", "staff"),
+] %}
+{% for title, value, icon, color, view in cards %}
+<div class="col-sm-6 col-lg-4">
+  <a class="card card-body stat" href="{{ url_for('admin:list', identity=view) }}">
+    <div class="d-flex align-items-center gap-3">
+      <span class="ico" style="background:{{ color }}1f; color:{{ color }}"><i class="{{ icon }}"></i></span>
+      <div><div class="num">{{ value }}</div><div class="text-secondary">{{ title }}</div></div>
+    </div>
+  </a>
+</div>
+{% endfor %}
+{% endblock %}

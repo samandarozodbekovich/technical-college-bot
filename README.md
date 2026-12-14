@@ -101,7 +101,14 @@ Tables: `admissions` (admission types), `directions`, `contacts`, `pages`
 (texts: about, welcome, qabul_yili...), `receptions` (office hours of the director and
 deputies: "📅 Qabul" → "Qabul kunlari"), `users` (Telegram id, phone, language),
 `appeals`. Schema: `schema.drawio` (image: `docs/schema.png`).
-Appeals go to the admin chat (`ADMIN_CHAT_ID`); when the admin replies, the answer goes to the user.
+When the user rejects the AI answer (👎), the appeal is assigned to a **responsible staff member**
+(the active one with the fewest unanswered appeals) and the bot sends it to their Telegram and to
+the admin chat (`ADMIN_CHAT_ID`). A reply to that message goes to the user.
+
+**One login page:** `/login`. An admin goes to `/admin`, a staff member to `/staff` (all appeals
+with status, AI answer, user and reply; they can answer from there). The admin adds staff in the
+panel: "Mas'ul xodimlar" (name, login, password, Telegram ID). A staff member learns their
+Telegram ID by sending `/id` to the bot; they must press `/start` once so the bot can write to them.
 
 Run only one bot instance (two instances make Telegram return a "Conflict" error).
 

@@ -104,9 +104,27 @@ class Reception(Base, Tr):
     phone: Mapped[str | None]
 
 
+class Staff(Base):
+    """Responsible staff member ("mas'ul xodim"). Gets the appeals whose AI answer the user
+    rejected (👎): a Telegram message from the bot + the /staff page on the site.
+    Added and edited by the admin in the admin panel."""
+    __tablename__ = "staff"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    full_name: Mapped[str]
+    username: Mapped[str] = mapped_column(unique=True)  # site login
+    password_hash: Mapped[str]
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger)  # where the bot sends notifications
+    is_active: Mapped[bool] = mapped_column(default=True)  # False = gets no new appeals, can't log in
+    created_at: Mapped[datetime] = mapped_column(default=datetime.now)
+
+    def __str__(self) -> str:  # shown in the admin panel's drop-down lists
+        return self.full_name
+
+
 class Appeal(Base):
     """Appeal: the AI answers first and the user rates the answer. If "not helpful",
-    the contacts are shown and the appeal goes to the admin chat (the admin answers by replying)."""
+    the contacts are shown, a staff member is assigned and notified, and the appeal
+    also goes to the admin chat. The answer (Telegram reply or the site) goes to the user."""
     __tablename__ = "appeals"
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
@@ -115,6 +133,10 @@ class Appeal(Base):
     answered: Mapped[bool] = mapped_column(default=False)  # did the admin answer
     ai_answer: Mapped[str | None]
     helpful: Mapped[bool | None]  # user's rating: None = not rated
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff.id"))  # assigned on 👎
+    reply: Mapped[str | None]  # the human answer sent to the user
+    user: Mapped[User] = relationship()
+    staff: Mapped[Staff | None] = relationship()
 
 
 CONTENT_MODELS = (Direction, Admission, Contact, Page, Reception)  # filled by seed.py

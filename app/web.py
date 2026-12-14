@@ -4,7 +4,9 @@ every platform pushes events to us, and scheduled work arrives as an HTTP call.
   POST /telegram       Telegram webhook (checked with TELEGRAM_WEBHOOK_SECRET)
   GET/POST /webhook    Meta webhook (Facebook/Instagram), if META_PAGE_TOKEN is set
   GET  /cron/youtube   one YouTube check (Vercel Cron or an external cron; Bearer CRON_SECRET)
+  /login               one login page: admins -> /admin, responsible staff -> /staff
   /admin               admin panel (SQLAdmin)
+  /staff               staff page: all appeals, answer from the site
   GET  /health         health check
 
 Local test: uvicorn index:app --port 8000. Polling mode (no webhook) is still python main.py.
@@ -31,6 +33,7 @@ if os.getenv("VERCEL") or os.getenv("RENDER"):
         log.error("ADMIN_SECRET_KEY is not set: admin panel logins won't survive between instances.")
 
 from admin import app as admin_app  # noqa: E402  (imports the database: after the checks above)
+from app import portal  # noqa: E402
 from app.hub import Hub  # noqa: E402
 from app.memory import open_store  # noqa: E402
 from app.platforms.meta import Meta  # noqa: E402
@@ -56,6 +59,7 @@ async def health() -> dict:
 if settings.telegram_token:
     telegram = Telegram(settings)
     hub.add(telegram)
+    portal.bot = telegram.bot  # answers written on the /staff page are sent by this bot
     if settings.admin_chat_id:
         hub.ask_admin = telegram.ask_admin
     dp = telegram.dispatcher(hub)

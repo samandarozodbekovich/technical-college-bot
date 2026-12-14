@@ -8,13 +8,17 @@ Button labels live in texts.py, data in the database (app/database).
 
 Appeal ("murojaat") — the bridge between the AI and a human: the AI answers first,
 with "helpful / not helpful" buttons below. On "not helpful" the contacts are shown
-and the appeal goes to the admin chat; when the admin replies, the answer goes to the user.
+and the appeal is assigned to a responsible staff member (db.assign_appeal), who gets a
+Telegram message; it also goes to the admin chat. The answer (a reply to that message, or
+the /staff page on the site) goes to the user.
 """
 import html
+import logging
+import os
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatAction
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup,
@@ -24,6 +28,8 @@ from ...database import db
 from ...database.models import LANGS, User
 from ...hub import Hub, Incoming
 from .texts import T
+
+log = logging.getLogger(__name__)
 
 MAIN_LAYOUT = (("qabul",), ("murojaat", "about"), ("kunlar", "kontakt"), ("kanal", "til"))
 
@@ -168,6 +174,24 @@ ACTIONS = {  # button key (in T) -> function
 }
 
 
+async def reply_to_appeal(bot: Bot, appeal_id: int, text: str, staff_id: int | None = None) -> bool:
+    """Sends the human answer to the user (from Telegram or the site). False = no such appeal."""
+    user_id = db.answer_appeal(appeal_id, text, staff_id)
+    if user_id is None:
+        return False
+    lang = db.get_user(user_id).lang or "uz"
+    await bot.send_message(user_id, t("appeal_reply", lang, id=appeal_id, text=text))
+    return True
+
+
+def is_responder(admin_chat_id: int):
+    """Filter: the admin chat, or a staff member writing to the bot in private."""
+    def check(message: Message) -> bool:
+        return message.chat.id == admin_chat_id or (
+            message.chat.type == "private" and db.staff_by_telegram(message.from_user.id) is not None)
+    return check
+
+
 # ---------- Router ----------
 
 def menu_router(tg, hub: Hub) -> Router:
@@ -176,18 +200,20 @@ def menu_router(tg, hub: Hub) -> Router:
     bot: Bot = tg.bot
     admin_chat_id: int = tg.settings.admin_chat_id
 
-    # When the admin replies to an appeal, the answer goes to the user.
-    if admin_chat_id:
-        @router.message(F.chat.id == admin_chat_id, F.text, F.reply_to_message.text.regexp(r"^#m(\d+)"))
-        async def on_admin_reply(message: Message) -> None:
-            appeal_id = int(message.reply_to_message.text.split()[0][2:])
-            user_id = db.answer_appeal(appeal_id)
-            if user_id is None:
-                await message.reply("Murojaat topilmadi.")
-                return
-            lang = db.get_user(user_id).lang or "uz"
-            await bot.send_message(user_id, t("appeal_reply", lang, id=appeal_id, text=message.text))
+    # When the admin or the staff member replies to an appeal message, the answer goes to the user.
+    @router.message(F.text, F.reply_to_message.text.regexp(r"^#m(\d+)"), is_responder(admin_chat_id))
+    async def on_staff_reply(message: Message) -> None:
+        appeal_id = int(message.reply_to_message.text.split()[0][2:])
+        staff = db.staff_by_telegram(message.from_user.id)
+        if await reply_to_appeal(bot, appeal_id, message.text, staff.id if staff else None):
             await message.reply("✅ Yuborildi")
+        else:
+            await message.reply("Murojaat topilmadi.")
+
+    @router.message(Command("id"))
+    async def on_id(message: Message) -> None:
+        # The admin enters this number as the staff member's "Telegram ID" in the admin panel.
+        await message.answer(f"Sizning Telegram ID: <code>{message.from_user.id}</code>", parse_mode="HTML")
 
     @router.message(CommandStart())
     async def on_start(message: Message, state: FSMContext) -> None:
@@ -252,13 +278,20 @@ def menu_router(tg, hub: Hub) -> Router:
             return
         await cb.message.answer(f"{t('fb_contacts', lang)}\n\n{contacts_text(lang)}",
                                 parse_mode="HTML", disable_web_page_preview=True)
-        if admin_chat_id and appeal:
-            who = f"{user.first_name or ''} @{user.username or '—'} (id {user.id})"
-            await bot.send_message(admin_chat_id,
-                                   f"#m{appeal.id} · 👎 AI JAVOBI MA'QUL KELMADI\nKimdan: {who}\n"
-                                   f"Tel: {user.phone or '—'}\n\nSavol:\n{appeal.text[:1200]}\n\n"
-                                   f"AI javobi:\n{(appeal.ai_answer or '—')[:1500]}\n\n"
-                                   "Javob berish: shu xabarga reply qiling.")
+        if appeal is None:
+            return
+        staff = db.assign_appeal(appeal.id)
+        who = f"{user.first_name or ''} @{user.username or '—'} (id {user.id})"
+        site = os.getenv("RENDER_EXTERNAL_URL", "")  # Render sets it: https://<name>.onrender.com
+        text = (f"#m{appeal.id} · 👎 AI JAVOBI QONIQARSIZ\nKimdan: {who}\n"
+                f"Tel: {user.phone or '—'}\nMas'ul: {staff.full_name if staff else '—'}\n\n"
+                f"Savol:\n{appeal.text[:1200]}\n\nAI javobi:\n{(appeal.ai_answer or '—')[:1500]}\n\n"
+                "Javob berish: shu xabarga reply qiling" + (f" yoki saytda: {site}/staff" if site else "."))
+        for chat_id in {admin_chat_id, staff.telegram_id if staff else 0} - {0, None}:
+            try:
+                await bot.send_message(chat_id, text)
+            except Exception:  # e.g. the staff member never pressed /start: the bot can't write first
+                log.exception("Could not notify %s about appeal #%s", chat_id, appeal.id)
 
     @router.message(F.text, match_button)
     async def on_button(message: Message, state: FSMContext, action: str, admission_id: int = 0) -> None:

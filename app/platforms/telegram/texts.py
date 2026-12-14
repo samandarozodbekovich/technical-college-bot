@@ -27,8 +27,8 @@ T = {  # UI texts: uz / ru
                    "Напишите вопрос одним сообщением. Сначала ответит AI-помощник."),
     "appeal_wait": ("⏳ Murojaatingiz qabul qilindi, javob tayyorlanmoqda...",
                     "⏳ Обращение принято, готовим ответ..."),
-    "fb_ok": ("👍 Ma'qul", "👍 Полезно"),
-    "fb_no": ("👎 Ma'qul emas", "👎 Не помогло"),
+    "fb_ok": ("👍 Qoniqarli", "👍 Удовлетворительно"),
+    "fb_no": ("👎 Qoniqarsiz", "👎 Неудовлетворительно"),
     "fb_thanks": ("Rahmat! Yana savol bo'lsa, yozing.", "Спасибо! Если будут вопросы, пишите."),
     "fb_contacts": ("Batafsil ma'lumotni quyidagi kontaktlar orqali olishingiz mumkin. "
                     "Murojaatingiz mas'ul xodimga ham yuborildi.",

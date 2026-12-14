@@ -1,21 +1,27 @@
 """Browser admin panel: python admin.py  ->  http://127.0.0.1:8001/admin
 
-Edit directions, admissions, contacts and texts here; view users and appeals.
-Login: run python scripts/create_admin.py first.
+Edit directions, admissions, contacts and texts here; view users and appeals; add
+responsible staff. Everyone logs in at /login (app/portal.py): admins land here,
+staff on their own /staff page. Admin login: run python scripts/create_admin.py first.
 SQLAdmin builds the forms itself from the models in app/database/models.py.
 The panel labels are staff-facing and stay in Uzbek.
 """
 import os
 import secrets
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
 from sqladmin import Admin, ModelView
 from sqladmin.authentication import AuthenticationBackend
+from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
+from wtforms import PasswordField
+from wtforms.validators import Optional
 
+from app import portal
 from app.database import db
-from app.database.models import Admission, Appeal, Contact, Direction, Page, Reception, User
+from app.database.models import Admission, Appeal, Contact, Direction, Page, Reception, Staff, User
 
 
 class Auth(AuthenticationBackend):
@@ -74,15 +80,45 @@ class AppealView(ModelView, model=Appeal):
     name, name_plural, icon = "Murojaat", "Murojaatlar", "fa-solid fa-envelope"
     can_create = False
     column_list = [Appeal.id, Appeal.user_id, Appeal.text, Appeal.ai_answer, Appeal.helpful,
-                   Appeal.answered, Appeal.created_at]
+                   Appeal.staff, Appeal.answered, Appeal.created_at]
+    column_labels = {Appeal.user_id: "Foydalanuvchi", Appeal.text: "Savol", Appeal.ai_answer: "AI javobi",
+                     Appeal.helpful: "Qoniqarli", Appeal.staff: "Mas'ul", Appeal.answered: "Javob berilgan",
+                     Appeal.created_at: "Sana"}
+    form_columns = [Appeal.staff]  # the admin can re-assign an appeal to another staff member
     column_default_sort = (Appeal.id, True)
 
 
-app = FastAPI()
+class StaffView(ModelView, model=Staff):
+    name, name_plural, icon = "Mas'ul xodim", "Mas'ul xodimlar", "fa-solid fa-user-check"
+    column_list = [Staff.full_name, Staff.username, Staff.telegram_id, Staff.is_active, Staff.created_at]
+    form_columns = [Staff.full_name, Staff.username, Staff.password_hash, Staff.telegram_id, Staff.is_active]
+    column_labels = {Staff.full_name: "F.I.Sh.", Staff.username: "Login", Staff.password_hash: "Parol",
+                     Staff.telegram_id: "Telegram ID (botga /id yozsa ko'rsatadi)", Staff.is_active: "Faol"}
+    # The password box is empty when editing (the hash is never shown); empty = keep the old password.
+    form_overrides = {"password_hash": PasswordField}
+    # Optional() first: an empty box skips the "required" check that SQLAdmin adds after it.
+    form_args = {"password_hash": {"validators": [Optional()], "description": "Tahrirlashda bo'sh qoldirsangiz, eski parol qoladi"}}
+
+    async def on_model_change(self, data: dict, model: Staff, is_created: bool, request: Request) -> None:
+        password = data.pop("password_hash", "")
+        if password:
+            data["password_hash"] = db.hash_password(password)
+        elif is_created:
+            raise ValueError("Yangi xodim uchun parol kiriting")
+
+
 # Without ADMIN_SECRET_KEY a new key is generated on every start (you just have to log in again)
-panel = Admin(app, db.engine, title="Texnikum bot admin",
-              authentication_backend=Auth(os.getenv("ADMIN_SECRET_KEY") or secrets.token_hex(32)))
-for view in (AdmissionView, DirectionView, ContactView, PageView, ReceptionView, UserView, AppealView):
+SECRET = os.getenv("ADMIN_SECRET_KEY") or secrets.token_hex(32)
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+# Same key and cookie as SQLAdmin's own session: a login on /login is seen by /admin too.
+app.add_middleware(SessionMiddleware, secret_key=SECRET)
+app.include_router(portal.router)  # before the panel: its /admin/login must win over SQLAdmin's
+# templates_dir: our look (app/templates/sqladmin/: base.html = style + dark mode, index.html = dashboard)
+panel = Admin(app, db.engine, title="Texnikum bot", authentication_backend=Auth(SECRET),
+              templates_dir=str(Path(__file__).parent / "app" / "templates"))
+panel.templates.env.globals["stats"] = db.dashboard_stats
+for view in (AppealView, StaffView, AdmissionView, DirectionView, ContactView, PageView, ReceptionView,
+             UserView):
     panel.add_view(view)
 
 if __name__ == "__main__":

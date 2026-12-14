@@ -18,11 +18,11 @@ import hmac
 import os
 from datetime import datetime
 
-from sqlalchemy import create_engine, inspect, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, func, inspect, or_, select, text
+from sqlalchemy.orm import Session, selectinload
 
 from ..config import database_url
-from .models import KV, Admin, Admission, Appeal, Base, Contact, Direction, Page, Reception, User
+from .models import KV, Admin, Admission, Appeal, Base, Contact, Direction, Page, Reception, Staff, User
 
 # pool_pre_ping: a hosted Postgres (e.g. Neon) closes idle connections; check before use.
 engine = create_engine(database_url(), pool_pre_ping=True)
@@ -122,15 +122,73 @@ def update_appeal(appeal_id: int, **fields) -> Appeal | None:
         return appeal
 
 
-def answer_appeal(appeal_id: int) -> int | None:
-    """Marks the appeal as answered and returns who to send the answer to (user id)."""
+def answer_appeal(appeal_id: int, reply: str, staff_id: int | None = None) -> int | None:
+    """Saves the human answer and returns who to send it to (user id).
+    staff_id: who answered (None = from the admin chat); kept if someone was already assigned."""
     with session() as s:
         appeal = s.get(Appeal, appeal_id)
         if appeal is None:
             return None
-        appeal.answered = True
+        appeal.answered, appeal.reply = True, reply
+        appeal.staff_id = appeal.staff_id or staff_id
         s.commit()
         return appeal.user_id
+
+
+def assign_appeal(appeal_id: int) -> Staff | None:
+    """Assigns the appeal to the active staff member with the fewest unanswered appeals
+    (on a tie: the one added first). So the work is shared out evenly, like round-robin."""
+    with session() as s:
+        open_count = func.count(Appeal.id)
+        q = (select(Staff).outerjoin(Appeal, (Appeal.staff_id == Staff.id) & ~Appeal.answered)
+             .where(Staff.is_active).group_by(Staff.id).order_by(open_count, Staff.id))
+        staff = s.scalars(q).first()
+        appeal = s.get(Appeal, appeal_id)
+        if staff and appeal and appeal.staff_id is None:
+            appeal.staff_id = staff.id
+            s.commit()
+        return staff
+
+
+APPEAL_FILTERS = {  # filter name -> WHERE conditions
+    "open": lambda staff_id: (Appeal.helpful.is_(False), ~Appeal.answered),
+    "mine": lambda staff_id: (Appeal.staff_id == staff_id,),
+    "done": lambda staff_id: (Appeal.answered,),
+    "all": lambda staff_id: (),
+}
+
+
+def appeals(only: str = "all", staff_id: int | None = None, search: str = "") -> list[Appeal]:
+    """For the staff page. only: all | mine | open (rejected by the user, not answered yet) | done."""
+    q = select(Appeal).options(selectinload(Appeal.user), selectinload(Appeal.staff))
+    q = q.where(*APPEAL_FILTERS[only](staff_id))
+    if search:
+        q = q.where(or_(Appeal.text.ilike(f"%{search}%"), Appeal.ai_answer.ilike(f"%{search}%")))
+    with session() as s:
+        return list(s.scalars(q.order_by(Appeal.id.desc()).limit(200)))
+
+
+def appeal_counts(staff_id: int) -> dict[str, int]:
+    """Numbers next to each filter on the staff page."""
+    with session() as s:
+        return {name: s.scalar(select(func.count(Appeal.id)).where(*where(staff_id)))
+                for name, where in APPEAL_FILTERS.items()}
+
+
+def dashboard_stats() -> dict:
+    """Numbers on the admin panel's home page."""
+    with session() as s:
+        n = lambda model, *where: s.scalar(select(func.count()).select_from(model).where(*where))
+        rated, satisfied = n(Appeal, Appeal.helpful.is_not(None)), n(Appeal, Appeal.helpful.is_(True))
+        today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        return {"open": n(Appeal, *APPEAL_FILTERS["open"](None)), "today": n(Appeal, Appeal.created_at >= today),
+                "appeals": n(Appeal), "users": n(User), "staff": n(Staff, Staff.is_active),
+                "satisfied": round(100 * satisfied / rated) if rated else 0}
+
+
+def staff_by_telegram(tg_id: int) -> Staff | None:
+    with session() as s:
+        return s.scalar(select(Staff).where(Staff.telegram_id == tg_id, Staff.is_active))
 
 
 # ---------- Key-value memory (MEMORY_URL=database) ----------
@@ -154,10 +212,16 @@ def kv_delete(key: str) -> None:
             s.commit()
 
 
-# ---------- Admins (password hash: scrypt, built into Python) ----------
+# ---------- Admin and staff logins (password hash: scrypt, built into Python) ----------
 
-def _hash(password: str, salt: bytes) -> str:
+def hash_password(password: str, salt: bytes | None = None) -> str:
+    salt = salt or os.urandom(16)
     return salt.hex() + ":" + hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1).hex()
+
+
+def _password_ok(stored: str, password: str) -> bool:
+    salt = bytes.fromhex(stored.split(":", 1)[0])
+    return hmac.compare_digest(hash_password(password, salt), stored)
 
 
 def set_admin(username: str, password: str) -> bool:
@@ -168,7 +232,7 @@ def set_admin(username: str, password: str) -> bool:
         if created:
             admin = Admin(username=username)
             s.add(admin)
-        admin.password_hash = _hash(password, os.urandom(16))
+        admin.password_hash = hash_password(password)
         s.commit()
         return created
 
@@ -176,10 +240,13 @@ def set_admin(username: str, password: str) -> bool:
 def check_admin(username: str, password: str) -> bool:
     with session() as s:
         admin = s.scalar(select(Admin).where(Admin.username == username))
-    if admin is None:
-        return False
-    salt = bytes.fromhex(admin.password_hash.split(":", 1)[0])
-    return hmac.compare_digest(_hash(password, salt), admin.password_hash)
+    return admin is not None and _password_ok(admin.password_hash, password)
+
+
+def check_staff(username: str, password: str) -> Staff | None:
+    with session() as s:
+        staff = s.scalar(select(Staff).where(Staff.username == username, Staff.is_active))
+    return staff if staff and _password_ok(staff.password_hash, password) else None
 
 
 # ---------- Rendering to text (used by both the menu and the AI) ----------

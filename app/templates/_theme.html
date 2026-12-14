@@ -1,0 +1,23 @@
+{#- Light / dark mode, the user's own choice (saved in this browser; first visit = the device
+    setting). Included in <head> by base.html and sqladmin/base.html; a button calls toggleTheme(). -#}
+<script>
+  function applyTheme(t) {
+    t = t || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    document.documentElement.dataset.theme = t;       // our pages (/login, /staff)
+    document.documentElement.dataset.bsTheme = t;     // the SQLAdmin panel (Tabler)
+  }
+  function toggleTheme() {
+    var t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    localStorage.setItem("theme", t);
+    applyTheme(t);
+  }
+  applyTheme(localStorage.getItem("theme"));  // before the page is drawn: no flash
+</script>
+<style>
+  .theme-btn { width:38px; height:38px; border-radius:50%; border:1px solid var(--line, #e6e8ef);
+               background:var(--panel, #fff); color:inherit; cursor:pointer; font-size:17px; line-height:1;
+               display:inline-grid; place-items:center; padding:0; }
+  .theme-btn::after { content:"🌙"; }
+  [data-theme=dark] .theme-btn::after { content:"☀️"; }
+  .theme-btn.fixed { position:fixed; top:14px; right:16px; z-index:1050; }
+</style>
