@@ -20,13 +20,13 @@ from app.config import database_url, load_settings
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("index")
 
-# On Vercel the project folder is read-only and every request may run on a fresh instance:
+# On Vercel and Render the disk is not kept (read-only, or wiped on every restart/sleep):
 # SQLite files and RAM memory would be lost, so fail early with a clear message.
-if os.getenv("VERCEL"):
+if os.getenv("VERCEL") or os.getenv("RENDER"):
     if database_url().startswith("sqlite"):
-        raise SystemExit("Set DATABASE_URL to a hosted Postgres (e.g. Neon) in the Vercel project settings.")
+        raise SystemExit("Set DATABASE_URL to a hosted Postgres (e.g. Neon) in the hosting settings.")
     if not os.getenv("MEMORY_URL"):
-        raise SystemExit("Set MEMORY_URL=database (or a redis:// URL) in the Vercel project settings.")
+        raise SystemExit("Set MEMORY_URL=database (or a redis:// URL) in the hosting settings.")
     if not os.getenv("ADMIN_SECRET_KEY"):
         log.error("ADMIN_SECRET_KEY is not set: admin panel logins won't survive between instances.")
 

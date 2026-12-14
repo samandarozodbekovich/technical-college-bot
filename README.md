@@ -16,7 +16,7 @@ Code, comments, logs and docs are in English.
 ```
 social-agent/
 ├── main.py              # polling mode: starts every configured platform + the admin panel
-├── index.py             # webhook mode for serverless hosting (Vercel)
+├── index.py             # webhook mode for hosting (Vercel, Render)
 ├── admin.py             # browser admin panel (SQLAdmin)
 ├── cli.py               # try the agent in a terminal, without Telegram
 ├── app/
@@ -236,6 +236,28 @@ Back to local polling: `python scripts/set_webhook.py --delete`, then `python ma
 Meta webhook URL on Vercel: `https://<your-project>.vercel.app/webhook`.
 
 `data/knowledge.md` is deployed with the code: edit it, commit, push, and Vercel redeploys.
+
+## 8. Deploying to Render (free web service)
+
+Render runs a normal long-lived process, but a free web service **sleeps after 15 minutes
+without HTTP traffic** and needs about a minute to wake up. A polling bot gets no incoming
+traffic, so it would fall asleep for good: on Render too the bot runs in **webhook mode**
+(`index.py`). Telegram retries an update that timed out, so the first message after a pause
+just arrives late. The disk is wiped on every restart, so keep the database on Neon
+(Render's free Postgres is deleted 30 days after creation).
+
+1. https://render.com -> **New -> Web Service** -> pick the GitHub repository.
+2. Runtime **Python 3**, instance type **Free**,
+   build command `pip install -r requirements.txt`,
+   start command `uvicorn index:app --host 0.0.0.0 --port $PORT`.
+3. **Environment -> Add variable -> Import from .env**: paste your `.env`, then add
+   `PYTHON_VERSION=3.12.7`, `MEMORY_URL=database`, `DATABASE_URL` (Neon),
+   `ADMIN_SECRET_KEY` and `TELEGRAM_WEBHOOK_SECRET`. Leave out `TELEGRAM_PROXY`.
+4. Health check path: `/health`. If start-up fails, `/health` shows the reason.
+5. Once it is live: `python scripts/set_webhook.py https://<name>.onrender.com`.
+
+Free Render has no cron jobs: call `/cron/youtube` from an external cron (e.g. cron-job.org)
+with the header `Authorization: Bearer <CRON_SECRET>`.
 
 ## How the agent "thinks" (message path)
 
