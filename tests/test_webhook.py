@@ -1,5 +1,6 @@
-"""The serverless entry point (index.py): webhook routes, secrets and persistent FSM state."""
+"""The serverless app (index.py -> app/web.py): webhook routes, secrets and persistent FSM state."""
 import importlib
+import sys
 
 from fastapi.testclient import TestClient
 
@@ -8,8 +9,8 @@ def load_index(monkeypatch):
     for k, v in {"GEMINI_API_KEY": "x", "TELEGRAM_BOT_TOKEN": "1:test", "TELEGRAM_WEBHOOK_SECRET": "s3cret",
                  "MEMORY_URL": "database", "YOUTUBE_REFRESH_TOKEN": "r", "CRON_SECRET": "c"}.items():
         monkeypatch.setenv(k, v)
-    import index
-    return importlib.reload(index)
+    import app.web
+    return importlib.reload(app.web)
 
 
 def update(text, update_id=1):
@@ -59,3 +60,13 @@ def _kv_keys():
 
     with db.session() as s:
         return [k for (k,) in s.query(KV.key)]
+
+
+def test_startup_error_is_shown(monkeypatch):
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///x.db")
+    monkeypatch.delitem(sys.modules, "app.web", raising=False)  # force a fresh start-up
+    import index
+    client = TestClient(importlib.reload(index).app)
+    r = client.get("/health")
+    assert r.status_code == 503 and "DATABASE_URL" in r.json()["startup_error"]
